@@ -34,3 +34,6 @@ backend/evals/runs/
 SPEC.md
 PLAN.md
 CLAUDE.md
+
+# Smoke eval reports are throwaway; CI keeps each one as an artifact.
+backend/evals/results/gate-smoke.md

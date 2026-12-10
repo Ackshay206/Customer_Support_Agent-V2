@@ -1,4 +1,5 @@
 """Tests for scoring the retrieval eval: recall, answerable questions blocked, unanswerable ones passed."""
+from evals.answers import load_questions, plain_document, section_spans
 from evals.retrieval_eval import mrr_of, pick_threshold, score_thresholds
 
 
@@ -36,3 +37,17 @@ def test_pick_blocks_the_most_unanswerable_with_at_most_one_answerable_blocked()
         {"threshold": 0.7, "recall_at_k": 1.0, "answerable_blocked": 4, "unanswerable_passed": 0},
     ]
     assert pick_threshold(table)["threshold"] == 0.6
+
+
+def test_every_expected_section_exists_and_is_visible_to_the_questions_plan():
+    tiers = {span["id"]: span["tier"] for span in section_spans(plain_document())}
+    for question in load_questions():
+        for section in question["expected"]:
+            assert section in tiers, (question["id"], section)
+            assert tiers[section] in ("all", question["tier"]), (question["id"], section)
+
+
+def test_the_questions_are_85_answerable_and_20_unanswerable_with_unique_ids():
+    questions = load_questions()
+    assert len({question["id"] for question in questions}) == len(questions)
+    assert (sum(bool(q["expected"]) for q in questions), sum(not q["expected"] for q in questions)) == (85, 20)
