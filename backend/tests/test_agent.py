@@ -395,6 +395,8 @@ def test_debug_switches_cannot_replace_the_thread_or_the_mode():
     ("my email is ava@acme.test", False),                            # no PIN
     ("ava@acme.test, PIN 1111", True),
     ("Ava at acme dot test, pin one one one one", True),             # as speech-to-text may write it
+    ("My email is ava at acme dot test and my PIN is one one one one.", True),  # with its punctuation
+    ("My PIN is 1111 and my email is ava@acme.test.", True),
     ("AVA@ACME.TEST and my pin is 11 11", True),
 ])
 def test_verify_identity_needs_credentials_the_customer_gave(said, allowed):

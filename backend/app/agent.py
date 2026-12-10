@@ -134,7 +134,9 @@ def step_problem(call: dict, calls: list[dict]) -> str | None:
 
 def spoken_form(text: str) -> str:
     """The text lower-cased, spoken emails and digits written out, spaces gone, so typed and spoken credentials match."""
-    words = [NUMBER_WORDS.get(word, word) for word in re.findall(r"[a-z0-9@._+-]+", text.lower())]
+    # Speech-to-text ends sentences with a full stop, which would turn "one." into an unknown word.
+    words = [word.rstrip(".") for word in re.findall(r"[a-z0-9@._+-]+", text.lower())]
+    words = [NUMBER_WORDS.get(word, word) for word in words]
     return " ".join(words).replace(" at ", "@").replace(" dot ", ".").replace(" ", "")
 
 

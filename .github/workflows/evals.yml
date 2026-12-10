@@ -1,0 +1,59 @@
+# The eval gate (backend/evals/gate.py) against live Gemini calls.
+# Pull requests run the smoke set (~3 cents); nightly runs, manual runs and pull requests
+# labelled full-evals run everything (~20 cents). Needs the GOOGLE_API_KEY repository secret.
+name: Evals
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: evals-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # Adding any other label shouldn't rerun the evals.
+    if: github.event.action != 'labeled' || github.event.label.name == 'full-evals'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # A throwaway database, so CI never touches the live one.
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      # No OpenAI key in CI: the fallback is another Gemini call.
+      FALLBACK_MODEL: google_genai:gemini-3.5-flash-lite
+      LANGSMITH_TRACING: "false"
+      FULL: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-evals') }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements.txt
+      - name: Index the policies into the throwaway database
+        run: python -m app.ingest
+      - name: Run the eval gate
+        run: python -m evals.gate $([ "$FULL" = "true" ] || echo --smoke)
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-gate-report
+          path: backend/evals/results/gate*.md
