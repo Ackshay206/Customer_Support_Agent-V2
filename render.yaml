@@ -1,0 +1,34 @@
+# Render Blueprint for the backend API. In Render: New → Blueprint → pick this repo.
+# Secrets are entered in the dashboard (sync: false), never committed.
+services:
+  - type: web
+    name: lumen-support-api
+    runtime: python
+    rootDir: backend
+    # Free sleeps after ~15 idle minutes; switch to starter while reviewers test.
+    plan: free
+    # Same region as the Supabase database (us-east-1), so each database call stays short.
+    region: virginia
+    buildCommand: pip install -r requirements.txt
+    # One worker: the turn lock and the rate limits live in the process.
+    startCommand: uvicorn app.server:build --factory --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: DEEPGRAM_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      # The Vercel URL of the frontend (CORS allows only this).
+      - key: FRONTEND_ORIGIN
+        sync: false
+      # Render sits behind Cloudflare, which sets this to the visitor's IP.
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      - key: DAILY_BUDGET_USD
+        value: "5"
