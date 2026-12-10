@@ -32,3 +32,10 @@ services:
         value: cf-connecting-ip
       - key: DAILY_BUDGET_USD
         value: "5"
+      # LangSmith tracing: one trace per turn, emails and PINs masked (app/tracing.py).
+      - key: LANGSMITH_TRACING
+        value: "true"
+      - key: LANGSMITH_PROJECT
+        value: lumen
+      - key: LANGSMITH_API_KEY
+        sync: false

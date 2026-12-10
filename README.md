@@ -196,6 +196,12 @@ Above the turns: **session totals** (tokens, cost, turns, average latency), the 
 plan, contract), the **debug switches**, and the voice estimate. Traces are saved in Postgres, so they come
 back after a refresh.
 
+**LangSmith** (optional) gets the full trace of every turn for debugging: each graph step, model call, tool
+call and the policy retrieval with the passages it found. Turns are named `chat turn` or `voice turn` and
+grouped into one thread per session. Emails and PINs are masked before anything leaves the server
+(`backend/app/tracing.py`), and eval runs go to a separate project. Set `LANGSMITH_TRACING=true` and
+`LANGSMITH_API_KEY` in `backend/.env` to turn it on; unit tests never trace.
+
 ## Resilience and memory
 
 | What fails | What happens | What the customer sees |

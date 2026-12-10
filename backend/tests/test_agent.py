@@ -373,11 +373,15 @@ def test_scripted_tool_call_ids_are_unique_across_messages():
     assert len(set(ids)) == 3
 
 
-def test_turn_config_carries_the_thread_mode_debug_and_step_cap():
+def test_turn_config_carries_the_thread_mode_debug_step_cap_and_trace_details():
     config = turn_config("s1", "voice", {"fail_tool": "all"})
     assert config == {
         "configurable": {"thread_id": "s1", "mode": "voice", "fail_tool": "all"},
         "recursion_limit": RECURSION_LIMIT,
+        "run_name": "voice turn",
+        "tags": ["voice"],
+        "metadata": {"session_id": "s1", "mode": "voice"},
+        "callbacks": [],
     }
 
 

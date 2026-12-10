@@ -34,6 +34,7 @@ from app.prompts import (
     WITHHELD_MESSAGE,
 )
 from app.tools import TOOLS, session_of
+from app.tracing import trace_callbacks
 from app.util import text_of
 
 FACT_KEYS = {"customer_id", "tier", "contract_status"}
@@ -251,10 +252,17 @@ def human(text: str, mode: str) -> HumanMessage:
 
 
 def turn_config(session_id: str, mode: str = "chat", debug: dict | None = None) -> dict:
-    """The run config for one turn: the session's thread, the mode, any debug switches and the step cap."""
+    """The run config for one turn: thread, mode, debug switches, step cap, and the trace's name, tag and session."""
     # Debug switches first, so they can't replace thread_id or mode.
     configurable = {**(debug or {}), "thread_id": session_id, "mode": mode}
-    return {"configurable": configurable, "recursion_limit": RECURSION_LIMIT}
+    return {
+        "configurable": configurable,
+        "recursion_limit": RECURSION_LIMIT,
+        "run_name": f"{mode} turn",
+        "tags": [mode],
+        "metadata": {"session_id": session_id, "mode": mode},
+        "callbacks": trace_callbacks(),
+    }
 
 
 def unanswered_calls(messages: list) -> list[dict]:

@@ -12,3 +12,4 @@ fastapi
 uvicorn[standard]
 httpx
 langchain-text-splitters
+langsmith>=0.16
