@@ -92,6 +92,9 @@ DAILY_BUDGET_USD = float(os.getenv("DAILY_BUDGET_USD") or 5)
 # socket address. X-Forwarded-For isn't used: a client can write its own entries.
 CLIENT_IP_HEADER = (os.getenv("CLIENT_IP_HEADER") or "").lower()
 
+# Eval runs trace to their own LangSmith project, so they never mix with real conversations.
+LANGSMITH_EVAL_PROJECT = os.getenv("LANGSMITH_EVAL_PROJECT") or "lumen-evals"
+
 DEEPGRAM_URL = "https://api.deepgram.com"
 STT_MODEL = "nova-3"
 TTS_MODEL = "aura-2-thalia-en"

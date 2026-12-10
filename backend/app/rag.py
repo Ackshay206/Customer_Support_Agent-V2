@@ -12,6 +12,7 @@ from uuid import uuid4
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from langsmith import traceable
 from pydantic import BaseModel
 
 from app import db
@@ -43,6 +44,20 @@ def embed_documents(texts: list[str]) -> list[list[float]]:
     return embedder().embed_documents(texts, task_type="RETRIEVAL_DOCUMENT")
 
 
+def as_documents(hits: list[dict]) -> dict:
+    """The passages in the shape LangSmith shows as retrieved documents."""
+    return {"documents": [
+        {"page_content": hit["text"], "type": "Document", "metadata": {"id": hit["id"], "score": hit["score"]}}
+        for hit in hits
+    ]}
+
+
+@traceable(run_type="retriever", name="retrieve_policies", process_outputs=as_documents)
+def retrieve(query: str, tier: str) -> list[dict]:
+    """The TOP_K passages closest to the query among those this tier can see, best first."""
+    return db.search_chunks(embed_query(query), tier, TOP_K)
+
+
 def format_passages(hits: list[dict]) -> str:
     """The passages as text for a model, each headed by the id the agent cites."""
     return "\n\n".join(f"[{hit['id']}] {hit['text']}" for hit in hits)
@@ -65,7 +80,7 @@ def outcome(hits: list[dict], verdict: str, reason: str) -> dict:
 def search(query: str, tier: str, config: RunnableConfig | None = None) -> dict:
     """The nearest passages this tier can see, with a verdict on whether they answer the query."""
     try:
-        hits = db.search_chunks(embed_query(query), tier, TOP_K)
+        hits = retrieve(query, tier)
     except Exception as error:  # the boundary: the embedding service or the database is down
         return outcome([], "unavailable", f"search failed ({type(error).__name__})")
     if not hits:
