@@ -107,7 +107,8 @@ def get_contract_status(
 
 def policy_reply(found: dict) -> tuple[str, dict]:
     """The content and artifact for a search: the passages, the passages with a caveat, or a note."""
-    artifact = {"sources": [], "verdict": found["verdict"], "best": found["best"], "reason": found["reason"]}
+    artifact = {"sources": [], "verdict": found["verdict"], "best": found["best"], "reason": found["reason"],
+                "searches": found["searches"]}
     if found["verdict"] == "unavailable":
         return SEARCH_DOWN_NOTE, artifact | {"failed": True}
     if found["verdict"] not in ("answers", "partial"):

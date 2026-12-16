@@ -2,9 +2,12 @@
 import os
 
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 from psycopg_pool import PoolTimeout
 
 from app import db, rag, tools
+from app.agent import build_agent
+from app.events import turn_events
 from app.prompts import GAP_NOTE, PARTIAL_NOTE, SEARCH_DOWN_NOTE
 from tests.fakes import FakeModel, ai
 
@@ -41,7 +44,8 @@ def fake_search(monkeypatch, hits: list[dict], graded: rag.Grade | None = None) 
 
     monkeypatch.setattr(rag, "embed_query", lambda text: [0.1, 0.2])
     monkeypatch.setattr(db, "search_chunks", search_chunks)
-    monkeypatch.setattr(rag, "grade", lambda query, passages, config=None: graded)
+    monkeypatch.setattr(rag, "grade", lambda query, passages, **kwargs: graded)
+    monkeypatch.setattr(rag, "rewrite_query", lambda *args, **kwargs: "a clearer question")
     return tiers
 
 
@@ -150,7 +154,7 @@ def test_plan_names_match_in_any_case(monkeypatch):
 
 
 def test_grading_shows_a_check_step_with_the_verdict(monkeypatch):
-    fake_search(monkeypatch, HITS, rag.Grade(verdict="partial", reason="half"))
+    fake_search(monkeypatch, HITS, rag.Grade(verdict="answers", reason="all of it"))
     events = []
     monkeypatch.setattr(rag, "emit", events.append)
     search()
@@ -159,7 +163,7 @@ def test_grading_shows_a_check_step_with_the_verdict(monkeypatch):
     assert running["type"] == done["type"] == "step"
     assert running["kind"] == done["kind"] == "check"
     assert running["label"] == done["label"] == "Checking the passages answer the question"
-    assert (running["status"], done["status"], done["detail"]) == ("running", "done", "partial")
+    assert (running["status"], done["status"], done["detail"]) == ("running", "done", "answers")
 
 
 def test_grade_reads_the_structured_verdict(monkeypatch):
@@ -235,3 +239,110 @@ def test_only_connections_idle_past_the_limit_are_tested(monkeypatch):
     db.check_if_idle(fresh)
     db.check_if_idle(idle)
     assert tested == [idle]
+
+
+FREE = hit("free-plan#2", "Credits on Free", GOOD + 0.2)
+PARTIAL = rag.Grade(verdict="partial", reason="nothing about downtime", missing="whether Free accounts get credits")
+ANSWERS = rag.Grade(verdict="answers", reason="Free accounts have no credits")
+
+
+def loop_search(monkeypatch, results: list, grades: list, rewritten: str | None = "Can Free accounts get credits?"):
+    """Replace each search, grading and rewrite in turn (an Exception in results makes that search fail); returns
+    what the fakes were asked."""
+    seen = {"queries": [], "graded": [], "rewrites": []}
+    found, verdicts = iter(results), iter(grades)
+
+    def retrieve(query, tier):
+        seen["queries"].append(query)
+        result = next(found)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    def grade(query, passages, **kwargs):
+        seen["graded"].append([passage["id"] for passage in passages])
+        return next(verdicts)
+
+    def rewrite(question, query, missing, tier, config=None):
+        seen["rewrites"].append({"question": question, "missing": missing, "tier": tier})
+        return rewritten
+
+    monkeypatch.setattr(rag, "retrieve", retrieve)
+    monkeypatch.setattr(rag, "grade", grade)
+    monkeypatch.setattr(rag, "rewrite_query", rewrite)
+    return seen
+
+
+def test_passages_that_fall_short_get_one_search_rewritten_around_whats_missing(monkeypatch):
+    seen = loop_search(monkeypatch, [HITS, [FREE, *HITS]], [PARTIAL, ANSWERS])
+    message = search("downtime credit", tier="free")
+    assert seen["queries"] == ["downtime credit", "Can Free accounts get credits?"]
+    assert seen["rewrites"] == [{"question": "downtime credit", "missing": "whether Free accounts get credits",
+                                 "tier": "free"}]
+    assert seen["graded"] == [[h["id"] for h in HITS], [h["id"] for h in HITS] + ["free-plan#2"]]
+    assert "[free-plan#2] Text of free-plan#2." in message.content
+    assert (message.artifact["verdict"], message.artifact["searches"]) == ("answers", 2)
+    assert message.artifact["best"] == FREE["score"]
+
+
+def test_passages_that_answer_are_not_searched_again(monkeypatch):
+    seen = loop_search(monkeypatch, [HITS], [ANSWERS])
+    message = search()
+    assert (len(seen["queries"]), seen["rewrites"], message.artifact["searches"]) == (1, [], 1)
+
+
+def test_the_search_stops_after_max_searches(monkeypatch):
+    seen = loop_search(monkeypatch, [HITS, [FREE]], [PARTIAL, PARTIAL])
+    message = search()
+    assert len(seen["queries"]) == rag.MAX_SEARCHES == 2
+    assert message.artifact["verdict"] == "partial"
+    assert message.content.endswith(PARTIAL_NOTE.format(reason=PARTIAL.reason))
+
+
+@pytest.mark.parametrize("second", [HITS, [hit("free-plan#2", "Credits on Free", WEAK)], RuntimeError("503")])
+def test_a_second_search_with_nothing_new_to_grade_keeps_the_first_verdict(monkeypatch, second):
+    seen = loop_search(monkeypatch, [HITS, second], [PARTIAL])
+    message = search()
+    assert (len(seen["queries"]), len(seen["graded"])) == (2, 1)
+    assert message.artifact["verdict"] == "partial" and "failed" not in message.artifact
+    assert "free-plan#2" not in message.content
+
+
+def test_no_rewrite_ends_the_search_with_the_first_verdict(monkeypatch):
+    seen = loop_search(monkeypatch, [HITS], [PARTIAL], rewritten=None)
+    message = search()
+    assert len(seen["queries"]) == 1 and message.artifact["verdict"] == "partial"
+
+
+def test_the_rewrite_shows_a_check_step_with_the_new_question(monkeypatch):
+    loop_search(monkeypatch, [HITS, [FREE]], [PARTIAL, ANSWERS])
+    events = []
+    monkeypatch.setattr(rag, "emit", events.append)
+    search()
+    running, done = [event for event in events if event["id"].startswith("rewrite-")]
+    assert (running["kind"], running["status"], running["label"]) == ("check", "running", rag.REWRITE_LABEL)
+    assert (done["status"], done["detail"]) == ("done", "rewritten")
+    assert done["label"] == 'Searching again: "Can Free accounts get credits?"'
+
+
+def test_rewrite_query_reads_the_models_question(monkeypatch):
+    reply = ai('"Can Free accounts get credits?"')
+    monkeypatch.setattr(rag, "load_models", lambda: [("fake", FakeModel(responses=[reply]))])
+    assert rag.rewrite_query("downtime credit", "downtime credit", "credits on Free", "free") == \
+        "Can Free accounts get credits?"
+
+
+def test_the_grader_and_the_rewrite_read_the_plan_or_that_it_is_unknown():
+    assert (rag.plan_of("free"), rag.plan_of("all")) == ("free", "not known yet")
+
+
+def test_the_search_graphs_steps_and_model_traces_reach_the_chat(monkeypatch):
+    monkeypatch.setattr(rag, "retrieve", lambda query, tier: HITS)
+    graded = ai(calls=[("Grade", {"verdict": "answers", "reason": "says how double charges are credited"})])
+    monkeypatch.setattr(rag, "load_models", lambda: [("fake", FakeModel(responses=[graded]))])
+    replies = [ai(calls=[("search_policy", {"query": "charged twice"})]), ai("Here is the policy.")]
+    agent = build_agent([("fake", FakeModel(responses=replies))], InMemorySaver())
+    events = list(turn_events(agent, "s-stream", "Was I charged twice?"))
+    assert any(e["type"] == "step" and e["id"].startswith("grade-") and e.get("detail") == "answers" for e in events)
+    assert any(e["type"] == "trace" and e.get("label") == "grade" for e in events)
+    assert "".join(e["text"] for e in events if e["type"] == "token") == "Here is the policy."

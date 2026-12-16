@@ -1,0 +1,4 @@
+# The app's packages plus the eval-only ones. CI and local development install this; a server installs
+# requirements.txt, which is locked to the same versions (see CLAUDE.md for the two lock commands).
+-r requirements.in
+ragas
