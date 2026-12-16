@@ -1,5 +1,5 @@
 # Locked versions of requirements.in. Regenerate with:
-#    uv pip compile requirements.in -o requirements.txt --python-version 3.12 --no-annotate
+#    uv pip compile requirements.in -c requirements-evals.txt -o requirements.txt --python-version 3.12 --no-annotate
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
@@ -20,7 +20,7 @@ httptools==0.9.0
 httpx==0.29.0
 httpx2==2.17.0
 idna==3.20
-jiter==0.19.0
+jiter==0.18.0
 jsonpatch==1.48
 jsonpointer==3.12
 langchain==1.5.2

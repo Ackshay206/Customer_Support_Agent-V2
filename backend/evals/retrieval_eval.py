@@ -58,16 +58,17 @@ def pick_threshold(table: list[dict]) -> dict:
 
 
 def grade_passed(rows: list[dict], questions: list[dict], threshold: float) -> list[dict]:
-    """For each unanswerable question the threshold lets through, the grader's verdict (live model call)."""
+    """For each unanswerable question the threshold lets through, the full policy search's verdict (live: the
+    grader, and a rewritten search when the passages fall short, as in the app)."""
     asked = {question["id"]: question for question in questions}
     results = []
     for row in rows:
         if row["expected"] or top_score(row) < threshold:
             continue
         question = asked[row["id"]]
-        hits = db.search_chunks(rag.embed_query(question["question"]), question["tier"], TOP_K)
-        graded = rag.grade(question["question"], hits)
-        results.append({"id": row["id"], "top": top_score(row), "verdict": graded.verdict if graded else "unavailable"})
+        found = rag.search(question["question"], question["tier"])
+        results.append({"id": row["id"], "top": top_score(row), "verdict": found["verdict"],
+                        "searches": found["searches"]})
     return results
 
 

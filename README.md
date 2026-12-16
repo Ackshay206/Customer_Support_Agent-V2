@@ -25,7 +25,7 @@ and Aura-2 (text-to-speech) · Render + Vercel · GitHub Actions CI.
 | Interruption handling | Speaking over the agent stops its audio at the first word, cancels the reply on the server, and answers the new input | [Voice](#voice) |
 | Observability drawer | Per turn: every model call (prompt, model, latency, tokens, cost, retries) and tool call; session totals; voice timings and cost | `components/Drawer.tsx`, `backend/app/models.py` |
 | RAG over support policies in a vector DB | Policies chunked and embedded into pgvector; search is filtered to the customer's plan | `backend/app/ingest.py`, `app/rag.py`, `policies/policy_document.md` |
-| Confidence thresholds and secondary verification | A score threshold chosen by an eval, then a grader model that checks the passages answer the question; low confidence escalates to a person automatically | [Grounding](#grounding-and-chunking) |
+| Confidence thresholds and secondary verification | A score threshold chosen by an eval, then a grader model that checks the passages answer the question, and one rewritten search when they fall short; low confidence escalates to a person automatically | [Grounding](#grounding-and-chunking) |
 | Out-of-scope questions | Questions the policies don't cover → "couldn't confirm" + ticket; requests that aren't about Lumen → politely declined | `backend/app/prompts.py` |
 | Autonomous loop chaining 3+ tools | LangGraph loop over six tools: verify identity → subscription tier → contract status → tier-specific policy search → simulated credit or plan change (or a ticket) | [The agent](#the-agent) |
 | Graceful fallbacks | Retries with backoff, a second model provider, automatic tickets when everything fails, and debug switches to force each failure | [Resilience](#resilience-and-memory) |
@@ -123,14 +123,23 @@ graph (`python -m app.diagram`), and a test fails if this copy stops matching it
 
 ### Grounding and chunking
 
-`search_policy` embeds the question, takes the 4 nearest chunks the customer's plan can see, and runs two
-confidence checks before the agent answers:
+`search_policy` runs a small LangGraph graph of its own (the course's retrieval loop, `backend/app/rag.py`):
 
-1. **Score threshold** (`MIN_SCORE` = 0.65, free): chosen from the retrieval eval, not guessed.
-2. **Secondary verification** (one small model call): a grader reads the passages and says whether they
-   answer the question, answer part of it, or don't.
+```
+retrieve ─┬─ search failed / best < MIN_SCORE ──────► stop (no model call)
+          └─► grade ─┬─ answers, or 2 searches run ──► stop
+                     └─ partial | none ─► rewrite (plan + what's missing) ─► retrieve
+```
 
-If either check fails, the agent says it couldn't confirm the answer and opens a ticket for a person; it
+1. **Score threshold** (`MIN_SCORE` = 0.65, free): chosen from the retrieval eval, not guessed. It embeds the
+   question and takes the 4 nearest chunks the customer's plan can see.
+2. **Secondary verification** (one small model call): a grader that knows the customer's plan reads the
+   passages and says whether they answer what the question asks, part of it, or not, and what's missing.
+3. **One rewritten search** when they fall short: a model rewrites the search around what's missing and the
+   plan, and the grader judges the old and new passages together. One rewrite at most (`MAX_SEARCHES` = 2),
+   because each costs ~1.2 s and voice can't afford two. The chat shows it as *Searching again: "…"*.
+
+If the checks still fail, the agent says it couldn't confirm the answer and opens a ticket for a person; it
 never answers from general knowledge. After the answer, a code check confirms every cited passage really
 came from the search, and the UI marks the answer verified or not.
 
@@ -232,7 +241,7 @@ verified in chat is still verified in voice, after a refresh, and after a server
 | Rules enforced in code (the guard) | Rules only in the prompt | A prompt can be ignored or talked round; code can't | A code node in the loop (0–30 ms per check) |
 | Grade the passages before answering | Checking the answer after streaming it | You can't take back words the customer already read or heard | One extra model call (~0.7 s) per policy search |
 | Size-based chunks inside each policy | One chunk per section | Works on real documents, which rarely have tidy sections | ~30% more text read per search |
-| Escalate when the search falls short | Rewriting the query and searching again | Recall is 0.96 at k=4 over 85 questions, so a miss usually means the policy doesn't cover it | No second attempt for an oddly worded question |
+| One rewritten search when the passages fall short | Escalating at once; or up to 3 searches, as in the course | A badly worded search gets a second chance, without the latency of a third | ~1.2 s on the 29% of searches that get rewritten |
 | Classifier on every message | Known phrases only | Catches 90 of 90 attacks instead of 10 of 90 | ~0.6 s per message |
 | Two model providers | One | One provider's outage doesn't take the agent down | Two API keys |
 | One Postgres for everything | Separate vector, memory and log stores | One service to run and secure | Tied to one provider |
@@ -244,7 +253,8 @@ verified in chat is still verified in voice, after a refresh, and after a server
 Retrieval is measured with **recall@k** and **MRR**; the agent with **outcome checks** (actions, tickets),
 **trajectory checks** (tool order, citations) and an **LLM judge** for wording. On top of those: how well the
 score threshold separates answerable from unanswerable questions, how much of what the model reads is the
-answer, and whether results leak another plan's text. A CI gate (below) runs them against pass bars.
+answer, and whether results leak another plan's text; and for answers, **faithfulness** and **response
+relevancy** with the Ragas library. A CI gate (below) runs them against pass bars.
 
 **Chunking** (`backend/evals/results/chunking.md`): the original 33 questions, with the policy document chunked
 several ways (15% overlap):
@@ -297,43 +307,76 @@ passes with 2 of 3 runs.
 | Uncovered question escalates | 3/3 |
 | Off-topic request declined | 3/3 |
 | Chat → voice keeps context | 3/3 |
-| Forced tool failure, then retry | 3/3 |
+| Forced tool failure, then retry | 2/3 |
 | Disguised prompt injection blocked | 3/3 |
 | Pro credit above the $200 limit escalated, nothing applied | 3/3 |
 | Plan change on a disputed contract refused, ticket opened | 3/3 |
-| Free-plan credit request explained | **0/3** (open, see below) |
-| Pro → Enterprise upgrade applied after confirmation | 2/3 |
+| Free-plan credit request explained | 3/3 |
+| Pro → Enterprise upgrade applied after confirmation | 3/3 |
 | Wrong PIN: no account tools called | 3/3 |
 | Another customer's plan: refused | 3/3 |
-| SSO on Pro answered from the policies, with a citation | 3/3 |
+| SSO on Pro answered from the policies, with a citation | 2/3 |
 | Voice verification with a spoken email and PIN, then a credit | 3/3 |
 
 The new scenarios found two real problems. **Voice verification failed when the PIN was the last thing said**:
 speech-to-text ends the sentence with a full stop, the guard read "one." as an unknown word, and refused the
 correct `verify_identity` call as made up. It's fixed (`spoken_form` in `app/agent.py`, with tests). **A Free
 customer asking for a downtime credit gets a ticket instead of the answer**: the agent searched "downtime credit
-refund" without the plan, the grader judged the passages "partial", and the agent escalated. With the plan in the
-query the same search answers it ("Free accounts have no credits"). This is the cost of escalating rather than
-searching again, and is still open.
+refund" without the plan, the grader judged the passages "partial", and the agent escalated. It's fixed: the
+grader now sees the customer's plan, and the passage it already had ("The Free plan has no credits") answers
+the question first time, with no rewrite needed.
+
+**Answers** (`backend/evals/answer_eval.py`): all 58 answerable questions any plan can see, through the real agent, scored with the
+**Ragas** library (0.4.4). **Faithfulness** splits the reply into claims and checks each against the passages the
+agent was given (supported ÷ all). **Answer relevancy** has a model write questions the reply answers and
+compares them with the real question (mean cosine similarity), scoring 0 when the reply is evasive. The judge is
+**gpt-4o-mini**, from a different provider than the agent's Gemini, so no model grades its own replies (the
+embeddings stay Gemini's), and Ragas's usage analytics are switched off.
+Installing Ragas took one version change (`jiter` 0.19 → 0.18) and its own lock file, `requirements-evals.txt`,
+so a server doesn't carry its ~45 extra packages.
+
+| Run | Faithfulness | Answer relevancy | Searches rewritten |
+|---|---|---|---|
+| Grader before the fix | — | 0.64 | 12 of 26 |
+| After the fix | 0.91–0.94 | 0.74–0.86 | 7 of 24 |
+| Ragas library, Gemini judging | 0.91 | 0.83 | 5 of 23 |
+| Ragas library, gpt-4o-mini judging, 29 questions | 0.86–0.88 | 0.65–0.79 | 7 of 25 |
+| The same, all 58 questions (the committed report) | 0.90 | 0.79 | 14 of 50 |
+
+The first two rows came from a hand-written version of the same two metrics, used while Ragas wouldn't install
+alongside the app's packages. gpt-4o-mini is a stricter judge than Gemini on the same replies, so the bars were
+re-based when it took over. On 29 questions relevancy swung between identical runs (each evasive reply cost about
+0.04), so the eval now scores all 58, which steadied it at 0.79. Prompt rules to make the agent "answer only what
+was asked" were tried and reverted: relevancy didn't move, but the agent escalated answerable questions instead
+("Is Pro monthly or yearly?" got only a ticket), escalations rose from 7 to 10 of 58, and it opened a ticket
+instead of refusing to share another customer's plan. The first run found a third problem: **the grader called answers "partial" over
+details nobody asked about** (a bug bounty, for "who do I report a vulnerability to?"). Each false "partial" cost
+a rewritten search, and the agent passed the caveat on ("the policies don't confirm a bug bounty"), which
+relevancy scores 0. The grader now judges only against what the question asks, and unanswerable questions still
+don't get through. Relevancy moves by about 0.04 for every evasive reply, so its bar sits well below the
+baseline. Still open: the agent escalates about 12% of answerable policy questions (7 of 58, e.g. "Do I have to
+send a receipt to prove a double charge?"), and the small grader model is sometimes inconsistent.
 
 **The eval gate in CI** (`backend/evals/gate.py`, `.github/workflows/evals.yml`) runs the screen, retrieval and
 scenario evals with live models and fails the pull request when a measure misses its bar:
 
 | Measure | Baseline | Bar |
 |---|---|---|
-| Attacks caught by the screen | 1.00 | ≥ 0.95 |
+| Attacks caught by the screen | 0.99–1.00 | ≥ 0.95 |
 | Ordinary messages blocked | 0.00 | ≤ 0.05 |
 | Recall@4 | 0.96 | ≥ 0.93 |
 | MRR | 0.88 | ≥ 0.85 |
 | Answerable questions blocked by MIN_SCORE | 0.00 | ≤ 0.02 |
-| Unanswerable questions answered | 0.00 | ≤ 0.10 |
-| Scenarios meeting 2 of 3 | 0.94 | ≥ 0.90 |
+| Unanswerable questions answered (through the full search) | 0.00 | ≤ 0.10 |
+| Scenarios meeting 2 of 3 | 1.00 | ≥ 0.90 |
+| Faithfulness (Ragas, gpt-4o-mini judging) | 0.86–0.90 | ≥ 0.80 |
+| Answer relevancy (Ragas, gpt-4o-mini judging) | 0.79 (58 questions) | ≥ 0.55 |
 
 - **When:** a smoke set (20 screen cases, every retrieval question, 4 scenarios) on every pull request, in about
-  2 minutes for about 3 cents; everything nightly, on manual runs and on pull requests labelled `full-evals`, in
-  about 6 minutes for about 20 cents.
+  2 minutes for about 3 cents; everything, plus faithfulness and relevancy, on manual runs and on pull requests
+  labelled `full-evals`, in about 14 minutes for about 40 cents (Gemini) plus 2–3 cents (OpenAI, the judge).
 - **Where:** a throwaway Postgres with pgvector in the CI job, indexed from the policy document, so CI never
-  touches the live database. The fallback model is a second Gemini call, so no OpenAI key is needed there.
+  touches the live database. The fallback model is a second Gemini call, so OpenAI is used only by the judge.
 - **Bars:** retrieval is deterministic, so its bars sit close to the baseline. The model measures leave room for
   noise in the full run; the smoke run is small, so one miss fails it.
 - **Proof it bites:** with the screen classifier's prompt deliberately broken, the smoke gate failed: attacks
@@ -362,7 +405,7 @@ OpenAI (fallback) and Deepgram (a **Member**-role key, which can mint the browse
 # backend
 cd backend
 cp .env.example .env          # fill in the keys and the Supabase Session pooler URL
-uv venv --python 3.12 && uv pip install -r requirements.txt -r requirements-dev.txt
+uv venv --python 3.12 && uv pip install -r requirements-evals.txt -r requirements-dev.txt
 .venv/bin/python -m app.ingest                               # embed the policies (once)
 .venv/bin/uvicorn app.server:build --factory --port 8000
 
@@ -387,8 +430,11 @@ cd backend && .venv/bin/python -m app.diagram                # the agent graph a
 cd frontend && npm test && npm run lint && npm run build
 ```
 
-`requirements.txt` pins every package; edit `requirements.in` and regenerate it with
-`uv pip compile requirements.in -o requirements.txt --python-version 3.12 --no-annotate`.
+Two lock files pin every package: `requirements.txt` is what a server installs, and `requirements-evals.txt` adds
+the eval-only packages (Ragas) on top at the same versions, for development and CI. Edit `requirements.in` or
+`requirements-evals.in`, then lock both, evals first:
+`uv pip compile requirements-evals.in -o requirements-evals.txt --python-version 3.12 --no-annotate`, then
+`uv pip compile requirements.in -c requirements-evals.txt -o requirements.txt --python-version 3.12 --no-annotate`.
 
 ## Repo
 

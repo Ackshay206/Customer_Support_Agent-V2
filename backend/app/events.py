@@ -175,11 +175,14 @@ def turn_events(
     try:
         repair_dangling_calls(agent, config)
         turn = new_turn(agent.get_state(config).values)
+        # subgraphs=True so the policy search graph's steps and model traces reach the chat and the drawer.
         stream = agent.stream({"messages": [human(text, mode)]}, config,
-                              stream_mode=["updates", "messages", "custom"])
-        for kind, chunk in stream:
+                              stream_mode=["updates", "messages", "custom"], subgraphs=True)
+        for namespace, kind, chunk in stream:
             if stop is not None and stop.is_set():
                 return
+            if namespace and kind != "custom":  # the search graph's own state and tokens aren't the reply
+                continue
             if kind == "messages":
                 event = token_event(*chunk, turn)
                 events = [event] if event else []

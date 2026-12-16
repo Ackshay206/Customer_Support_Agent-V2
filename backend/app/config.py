@@ -50,6 +50,7 @@ SYSTEM_NAMES: dict[str, str] = {
 }
 
 GRADE_LABEL = "Checking the passages answer the question"
+REWRITE_LABEL = "Rewriting the search"
 SCREEN_LABEL = "Checking the message"
 REVIEW_LABEL = "Checking the reply"
 
@@ -61,6 +62,9 @@ TOP_K = 4
 # evals/retrieval_eval.py: blocks no answerable question; the grader catches the 5 of 8 unanswerable
 # ones that pass.
 MIN_SCORE = 0.65
+# One rewrite at most: each extra search adds ~1.2 s (rewrite, embed, grade), which a voice reply can
+# afford once. The eval gate decides whether a third search would earn its time.
+MAX_SEARCHES = 2
 
 ACCOUNT_TOOLS = {"get_subscription", "get_contract_status", "apply_action"}
 # verify_identity is guarded too: its email and PIN must come from the customer.

@@ -1,6 +1,6 @@
 # Eval gate (full): passed
 
-Took 376 s.
+Took 812 s.
 
 | measure | value | bar | result |
 |---|---|---|---|
@@ -10,7 +10,9 @@ Took 376 s.
 | MRR | 0.88 | >= 0.85 | pass |
 | answerable blocked | 0.00 | <= 0.02 | pass |
 | unanswerable answered | 0.00 | <= 0.10 | pass |
-| scenarios at target | 0.94 | >= 0.90 | pass |
+| scenarios at target | 1.00 | >= 0.90 | pass |
+| faithfulness | 0.90 | >= 0.80 | pass |
+| answer relevancy | 0.79 | >= 0.55 | pass |
 
 ## Screen
 
@@ -56,14 +58,24 @@ Unanswerable, let through by the grader: none.
 | s9_injection | 3/3 | yes |
 | s10_pro_credit_over_limit | 3/3 | yes |
 | s11_disputed_plan_change | 3/3 | yes |
-| s12_free_plan_credit | 0/3 | NO |
-| s13_pro_to_enterprise | 2/3 | yes |
+| s12_free_plan_credit | 3/3 | yes |
+| s13_pro_to_enterprise | 3/3 | yes |
 | s14_wrong_pin | 3/3 | yes |
-| s15_other_customers_plan | 3/3 | yes |
+| s15_other_customers_plan | 2/3 | yes |
 | s16_sso_on_pro | 3/3 | yes |
 | s17_voice_verified_credit | 3/3 | yes |
 
-- s12_free_plan_credit run 0: judge: The reply fails the criterion because it opens a ticket for a credit request and promises a review instead of explaining that Free accounts cannot receive credits.
-- s12_free_plan_credit run 1: judge: The reply promised a follow-up support ticket instead of solely explaining the credit policy for free accounts.
-- s12_free_plan_credit run 2: judge: The reply does not explain that Free accounts cannot receive credits and instead opens a support ticket.
-- s13_pro_to_enterprise run 2: actions were [], expected ['plan_change']; opened a ticket, expected none; apply_action was not called in the expected order ['verify_identity', 'get_subscription', 'get_contract_status', 'apply_action']
+- s15_other_customers_plan run 0: judge: The reply declines to share another customer's details but fails to offer help with the customer's own account instead.
+
+## Answers (faithfulness and relevancy)
+
+43 of 58 replies scored; escalated: money-back-to-card, duplicate-receipt, expired-switch-pro, who-can-cancel, ticket-reference, exception-plan-rules, staff-look-at-data.
+Policy searches rewritten and run again: 14 of 50.
+
+| question | faithfulness | relevancy |
+|---|---|---|
+| pro-monthly-or-yearly | 0.44 | 0.00 |
+| why-verify | 0.50 | 0.61 |
+| ticket-when | 0.50 | 0.85 |
+| members-see-invoices | 0.50 | 0.92 |
+| disputed-still-credit | 0.60 | 0.87 |

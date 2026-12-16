@@ -71,7 +71,7 @@ def test_history_rebuilds_turns_with_mode_steps_and_text_only():
 def test_citing_a_passage_found_in_an_earlier_turn_counts_as_verified(monkeypatch):
     hit = {"id": "billing#double-charges", "doc": "Billing", "section": "Double charges", "score": 0.8, "text": "..."}
     monkeypatch.setattr(rag, "search", lambda query, tier, config=None: {
-        "hits": [hit], "verdict": "answers", "reason": "covers it", "best": 0.8})
+        "hits": [hit], "verdict": "answers", "reason": "covers it", "best": 0.8, "searches": 1})
     agent = agent_with(ai(calls=[("search_policy", {"query": "double charge"})]), ai("Yes [billing#double-charges]."),
                        ai("Done, credited [billing#double-charges]."))
     list(turn_events(agent, "s-events-5", "charged twice?"))
