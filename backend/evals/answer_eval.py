@@ -4,13 +4,18 @@
         ─► the reply, and the passages search_policy gave the agent
         ─► Ragas Faithfulness: the reply's claims, each checked against those passages
         ─► Ragas AnswerRelevancy: questions the reply answers, compared with the real one; 0 if it dodges
+        ─► every row saved to runs/answers-<time>.jsonl
 
 Replies that escalate, or that had no passages to work from, aren't scored: there's nothing to be faithful to.
+Nor are replies to questions the policy hands to a person ("to_person"): the right reply is a next step (verify,
+then hand over), and Ragas counts each such sentence as a claim the passages don't support.
+Escalations are counted instead: one is unneeded when the policy answers the question itself (no "to_person").
 The judge is JUDGE_MODEL from OpenAI, a different provider from the agent's Gemini, so no model grades its own
 replies; answer relevancy's embeddings stay Gemini's. Needs OPENAI_API_KEY as well as GOOGLE_API_KEY.
 
 Run with: python -m evals.answer_eval
 """
+import json
 import math
 import re
 import time
@@ -75,13 +80,14 @@ def answer(question: dict) -> dict:
     escalated = any(call["name"] == "escalate_to_human" for m in state["messages"] if isinstance(m, AIMessage)
                     for call in m.tool_calls)
     return {"id": question["id"], "question": question["question"], "reply": text_of(state["messages"][-1]),
-            "context": passages, "escalated": escalated, "searches": len(searches),
+            "context": passages, "escalated": escalated, "to_person": question.get("to_person", False),
+            "searches": len(searches),
             "rewritten": sum((m.artifact or {}).get("searches", 1) > 1 for m in searches)}
 
 
 def score(row: dict) -> dict:
     """The row with its faithfulness and relevancy, both None when the reply isn't scored (live)."""
-    if row["escalated"] or not row["context"]:
+    if row["escalated"] or row["to_person"] or not row["context"]:
         return row | {"faithfulness": None, "relevancy": None}
     faithful, relevant = metrics()
     reply = strip_citations(row["reply"])
@@ -92,9 +98,19 @@ def score(row: dict) -> dict:
     }
 
 
+def save(rows: list[dict], folder: Path = HERE / "runs") -> Path:
+    """Where the rows were written, one JSON line each; named so the scenario scorer's newest run skips it."""
+    folder.mkdir(exist_ok=True)
+    path = folder / f"answers-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return path
+
+
 def run(sample: list[dict]) -> list[dict]:
-    """Every question answered by the agent and scored (live)."""
-    return [score(answer(question)) for question in sample]
+    """Every question answered by the agent and scored, with the rows saved to runs/ (live)."""
+    rows = [score(answer(question)) for question in sample]
+    save(rows)
+    return rows
 
 
 def mean(values: list[float]) -> float:
@@ -102,19 +118,29 @@ def mean(values: list[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
 
+def unneeded(row: dict) -> bool:
+    """True when the reply escalated a question the policy answers itself."""
+    return row["escalated"] and not row["to_person"]
+
+
 def measure(rows: list[dict]) -> dict:
-    """Mean faithfulness and relevancy over the replies that were scored."""
+    """Mean faithfulness and relevancy over the replies that were scored, and the share escalated without need."""
     return {"faithfulness": mean([row["faithfulness"] for row in rows if row["faithfulness"] is not None]),
-            "answer relevancy": mean([row["relevancy"] for row in rows if row["relevancy"] is not None])}
+            "answer relevancy": mean([row["relevancy"] for row in rows if row["relevancy"] is not None]),
+            "unneeded escalations": sum(unneeded(row) for row in rows) / len(rows) if rows else 0.0}
 
 
 def report_markdown(rows: list[dict]) -> str:
-    """How many replies were scored, then the weakest ones by faithfulness."""
+    """How many replies were scored and which escalated, then the weakest ones by faithfulness."""
     scored = [row for row in rows if row["faithfulness"] is not None]
-    escalated = [row["id"] for row in rows if row["escalated"]]
+    handed_over = sum(row["to_person"] for row in rows)
+    without_need = [row["id"] for row in rows if unneeded(row)]
+    to_person = [row["id"] for row in rows if row["escalated"] and row["to_person"]]
     weakest = sorted(scored, key=lambda row: row["faithfulness"])[:5]
     searches, rewritten = sum(row["searches"] for row in rows), sum(row["rewritten"] for row in rows)
-    lines = [f"{len(scored)} of {len(rows)} replies scored; escalated: {', '.join(escalated) or 'none'}.",
+    lines = [f"{len(scored)} of {len(rows)} replies scored (not the {handed_over} asking for a person). "
+             f"Escalated without need: {', '.join(without_need) or 'none'}; "
+             f"escalated as the policy says: {', '.join(to_person) or 'none'}.",
              f"Policy searches rewritten and run again: {rewritten} of {searches}.", "",
              "| question | faithfulness | relevancy |", "|---|---|---|"]
     lines += [f"| {row['id']} | {row['faithfulness']:.2f} | {row['relevancy'] or 0:.2f} |" for row in weakest]

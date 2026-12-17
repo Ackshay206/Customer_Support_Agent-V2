@@ -15,7 +15,8 @@ FOUND = 0.9
 
 
 def load_questions() -> list[dict]:
-    """The rows of questions.jsonl; "expected" names the `## ` passages that answer each one."""
+    """The rows of questions.jsonl; "expected" names the `## ` passages that answer each one, and "to_person"
+    marks requests the policy hands to a person, which the agent is right to escalate."""
     return [json.loads(line) for line in (HERE / "questions.jsonl").read_text().splitlines() if line.strip()]
 
 

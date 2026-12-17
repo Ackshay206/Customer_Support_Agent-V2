@@ -1,0 +1,55 @@
+# The backend as it would run on a server, with its own database and Jaeger for its traces:
+#   docker compose up --build                     real models, keys from backend/.env
+#   STUB_MODELS=true docker compose up --build    stand-in models for the load test: no keys, no cost
+# API on http://localhost:8000, Jaeger on http://localhost:16686. The database is a throwaway, never Supabase.
+x-backend: &backend
+  build: backend
+  image: lumen-api
+  env_file:
+    - path: backend/.env
+      required: false
+  environment: &environment
+    DATABASE_URL: postgresql://postgres:postgres@db:5432/postgres
+    STUB_MODELS: ${STUB_MODELS:-false}
+    # Off: a load test would use up LangSmith's free monthly traces; Jaeger has the timings.
+    LANGSMITH_TRACING: "false"
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      retries: 15
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["16686:16686"]
+
+  # Indexes the policy document into the throwaway database, then exits.
+  ingest:
+    <<: *backend
+    command: ["python", "-m", "app.ingest"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    ports: ["8000:8000"]
+    environment:
+      <<: *environment
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: lumen-api
+      # The load test gives each simulated visitor its own IP in this header, so per-IP rate limits stay per visitor.
+      CLIENT_IP_HEADER: x-load-client-ip
+    # About an AWS free-tier t3.micro (2 vCPUs, 1 GiB), the box phase 5 would run it on.
+    cpus: 2
+    mem_limit: 1g
+    depends_on:
+      ingest:
+        condition: service_completed_successfully
+      jaeger:
+        condition: service_started

@@ -7,6 +7,7 @@
 Chat and voice post to /chat with the same session id, so they share one thread and one memory.
 One turn runs per session at a time; the lock lives in this process, so the server runs one worker.
 """
+import contextvars
 import json
 import logging
 import queue
@@ -19,20 +20,23 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from langgraph.graph.state import CompiledStateGraph
+from opentelemetry import trace
 from pydantic import AfterValidator, BaseModel, Field
 
 from app import data, db
 from app.agent import FACT_KEYS, build_agent
 from app.config import (
     CLIENT_IP_HEADER, DAILY_BUDGET_USD, FALLBACK_MODEL, FRONTEND_ORIGIN, MAX_INPUT_CHARS, MAX_TURNS_PER_SESSION,
-    MODEL, RATE_LIMITS, SESSION_PATTERN, TTS_MAX_CHARS, TURN_WAIT_SECONDS,
+    MODEL, RATE_LIMITS, SESSION_PATTERN, STUB_MODELS, TTS_MAX_CHARS, TURN_WAIT_SECONDS,
 )
 from app.events import history, turn_events
 from app.limits import within_limits
 from app.models import load_models
+from app.telemetry import start_telemetry
 from app.voice import deepgram_token, speech
 
 log = logging.getLogger(__name__)
+TRACER = trace.get_tracer(__name__)
 
 # What the drawer needs after a refresh; tokens are already in the conversation.
 TRACE_TYPES = {"step", "trace", "sources", "check", "error"}
@@ -160,16 +164,12 @@ def create_app(
             log.exception("could not read today's spend")
             return False
 
-    def run_turn(request: ChatRequest, turn: int, out: queue.Queue) -> None:
-        """Put one turn's events on out, then None, holding the session's turn lock for as long as it runs."""
-        stop = start_turn(request.session_id)
-        if stop is None:
-            out.put({"type": "error", "kind": "busy", "message": BUSY_MESSAGE, "recoverable": True})
-            out.put(None)
-            return
+    def relay_events(request: ChatRequest, turn: int, stop: threading.Event, out: queue.Queue) -> None:
+        """Put the turn's events on out, in one span, saving the turn's trace when it's done."""
         saved = []
-        try:
-            debug = request.debug.model_dump(exclude_none=True)
+        debug = request.debug.model_dump(exclude_none=True)
+        attributes = {"lumen.session_id": request.session_id, "lumen.mode": request.mode, "lumen.turn": turn}
+        with TRACER.start_as_current_span(f"{request.mode} turn", attributes=attributes):
             for event in turn_events(agent, request.session_id, request.text, request.mode, debug, stop):
                 if event["type"] in TRACE_TYPES:
                     saved.append(event)
@@ -177,6 +177,16 @@ def create_app(
                     record = {"turn": turn, "mode": request.mode, "events": saved, "totals": event["turn"]}
                     event = event | {"session": session_totals(request.session_id, turn, record)}
                 out.put(event)
+
+    def run_turn(request: ChatRequest, turn: int, out: queue.Queue) -> None:
+        """Put one turn's events on out, then None, holding the session's turn lock for as long as it runs."""
+        stop = start_turn(request.session_id)
+        if stop is None:
+            out.put({"type": "error", "kind": "busy", "message": BUSY_MESSAGE, "recoverable": True})
+            out.put(None)
+            return
+        try:
+            relay_events(request, turn, stop, out)
         finally:
             end_turn(request.session_id, stop)
             out.put(None)
@@ -185,8 +195,10 @@ def create_app(
         """The turn's events as SSE lines."""
         out: queue.Queue = queue.Queue()
         # The turn runs in its own thread: when the browser hangs up, this generator is abandoned mid-yield
-        # and never resumed, which would leave the session locked if the turn ran inside it.
-        threading.Thread(target=run_turn, args=(request, turn, out), daemon=True).start()
+        # and never resumed, which would leave the session locked if the turn ran inside it. The thread runs
+        # in a copy of this context, so the turn's spans join the request's trace.
+        thread_context = contextvars.copy_context()
+        threading.Thread(target=thread_context.run, args=(run_turn, request, turn, out), daemon=True).start()
         while (event := out.get()) is not None:
             yield sse(event)
 
@@ -217,7 +229,7 @@ def create_app(
     @app.get("/health")
     def health() -> dict:
         """Whether the database answers, and which models the agent will use."""
-        return {"ok": True, "db": check_db(), "models": [MODEL, FALLBACK_MODEL]}
+        return {"ok": True, "db": check_db(), "models": ["stub"] if STUB_MODELS else [MODEL, FALLBACK_MODEL]}
 
     @app.get("/voice/token", dependencies=[Depends(rate_limited("voice_token"))])
     def voice_token() -> dict:
@@ -243,6 +255,9 @@ def create_app(
 
 def build() -> FastAPI:
     """The real app: Supabase for memory, traces and the CRM log; Gemini with a GPT fallback."""
+    # Before the database pool and FastAPI exist, so both are traced from the first query and request.
+    start_telemetry()
+    db.refuse_stub_on_shared_database()
     db.setup()
     data.use_store(db.add_action, db.session_actions)
     agent = build_agent(load_models(), db.checkpointer(), screen_models=load_models())

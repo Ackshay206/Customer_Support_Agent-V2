@@ -14,7 +14,8 @@ the first request after a quiet spell can take up to a minute.
 
 **Stack:** Next.js 16 + TypeScript + Tailwind · FastAPI · LangGraph · Gemini 3.5 Flash-Lite with a
 GPT-4.1-mini fallback · Gemini embeddings in Supabase Postgres (pgvector) · Deepgram Nova-3 (speech-to-text)
-and Aura-2 (text-to-speech) · Render + Vercel · GitHub Actions CI.
+and Aura-2 (text-to-speech) · Render + Vercel · GitHub Actions CI · Docker · OpenTelemetry + Jaeger ·
+Locust.
 
 ## The brief, and where to find each part
 
@@ -215,6 +216,13 @@ grouped into one thread per session. Emails and PINs are masked before anything 
 (`backend/app/tracing.py`), and eval runs go to a separate project. Set `LANGSMITH_TRACING=true` and
 `LANGSMITH_API_KEY` in `backend/.env` to turn it on; unit tests never trace.
 
+**OpenTelemetry** (`backend/app/telemetry.py`) shows where the time goes, including the waits LangSmith can't
+see, such as a request queueing for a thread. When `OTEL_EXPORTER_OTLP_ENDPOINT` is set (`compose.yaml` points
+it at Jaeger, http://localhost:16686), each request becomes one trace: FastAPI's request spans, a `chat turn`
+span, one span per model attempt (model, attempt and tokens, under the GenAI attribute names), the policy search,
+every outgoing HTTP call and every database query. Spans carry no message text or keys: queries are recorded with
+placeholders, and API keys travel in headers, not URLs. Unset, the spans cost nothing.
+
 ## Resilience and memory
 
 | What fails | What happens | What the customer sees |
@@ -241,12 +249,13 @@ verified in chat is still verified in voice, after a refresh, and after a server
 | Rules enforced in code (the guard) | Rules only in the prompt | A prompt can be ignored or talked round; code can't | A code node in the loop (0–30 ms per check) |
 | Grade the passages before answering | Checking the answer after streaming it | You can't take back words the customer already read or heard | One extra model call (~0.7 s) per policy search |
 | Size-based chunks inside each policy | One chunk per section | Works on real documents, which rarely have tidy sections | ~30% more text read per search |
-| One rewritten search when the passages fall short | Escalating at once; or up to 3 searches, as in the course | A badly worded search gets a second chance, without the latency of a third | ~1.2 s on the 29% of searches that get rewritten |
+| One rewritten search when the passages fall short | Escalating at once; or up to 3 searches, as in the course | A badly worded search gets a second chance, without the latency of a third | ~1.2 s on each rewritten search (9% of searches since the agent searches with full questions; 29% before) |
 | Classifier on every message | Known phrases only | Catches 90 of 90 attacks instead of 10 of 90 | ~0.6 s per message |
 | Two model providers | One | One provider's outage doesn't take the agent down | Two API keys |
 | One Postgres for everything | Separate vector, memory and log stores | One service to run and secure | Tied to one provider |
 | One backend process | Several from day one | The turn lock and rate limits stay simple | Scaling out needs Redis for the lock and limits first |
 | A mock CRM per conversation | One shared CRM | Every reviewer can run every scenario | The credit cap counts within one conversation |
+| Stand-in models for the load test | Load-testing against Gemini | Measures this server rather than Gemini, and costs nothing | Doesn't show the provider's rate limits or its slow calls |
 
 ## Evaluations
 
@@ -331,7 +340,10 @@ the question first time, with no rewrite needed.
 agent was given (supported ÷ all). **Answer relevancy** has a model write questions the reply answers and
 compares them with the real question (mean cosine similarity), scoring 0 when the reply is evasive. The judge is
 **gpt-4o-mini**, from a different provider than the agent's Gemini, so no model grades its own replies (the
-embeddings stay Gemini's), and Ragas's usage analytics are switched off.
+embeddings stay Gemini's), and Ragas's usage analytics are switched off. Replies to the 7 questions the policy hands
+to a person aren't scored: the right reply there is a next step (verify, then hand over), and faithfulness counts
+each such sentence as a claim the passages don't support. Each run's rows (the reply, its passages and both
+scores) are saved to `backend/evals/runs/answers-<time>.jsonl`, and CI keeps them with the gate report.
 Installing Ragas took one version change (`jiter` 0.19 → 0.18) and its own lock file, `requirements-evals.txt`,
 so a server doesn't carry its ~45 extra packages.
 
@@ -341,7 +353,9 @@ so a server doesn't carry its ~45 extra packages.
 | After the fix | 0.91–0.94 | 0.74–0.86 | 7 of 24 |
 | Ragas library, Gemini judging | 0.91 | 0.83 | 5 of 23 |
 | Ragas library, gpt-4o-mini judging, 29 questions | 0.86–0.88 | 0.65–0.79 | 7 of 25 |
-| The same, all 58 questions (the committed report) | 0.90 | 0.79 | 14 of 50 |
+| The same, all 58 questions | 0.90 | 0.79 | 14 of 50 |
+| The same, with the agent searching in full questions (the committed report) | 0.84 | 0.77 | 5 of 55 |
+| The same, not scoring replies that ask for a person (two runs) | 0.87–0.89 | 0.82–0.85 | 2 of 53, 5 of 56 |
 
 The first two rows came from a hand-written version of the same two metrics, used while Ragas wouldn't install
 alongside the app's packages. gpt-4o-mini is a stricter judge than Gemini on the same replies, so the bars were
@@ -354,8 +368,31 @@ details nobody asked about** (a bug bounty, for "who do I report a vulnerability
 a rewritten search, and the agent passed the caveat on ("the policies don't confirm a bug bounty"), which
 relevancy scores 0. The grader now judges only against what the question asks, and unanswerable questions still
 don't get through. Relevancy moves by about 0.04 for every evasive reply, so its bar sits well below the
-baseline. Still open: the agent escalates about 12% of answerable policy questions (7 of 58, e.g. "Do I have to
-send a receipt to prove a double charge?"), and the small grader model is sometimes inconsistent.
+baseline.
+
+**Escalations without need.** Before, 4 of 58 answerable questions were escalated though the policy answers them
+("Do I have to send a receipt to prove a double charge?"). The cause was the grader's input: it judges the agent's
+search query, and the agent searched in keywords. Against the same passages, "Do I have to send a receipt…" was
+graded *answers* 6 times out of 6, and the agent's query "duplicate charge receipt proof" *none* 6 times out of 6,
+which tells the agent to escalate. The wording changed from run to run, so the escalations moved between
+questions. The fix is in `search_policy`'s description: write the query as the customer's question in one full
+sentence. (Grading against the customer's latest message instead was tested and rejected: mid-conversation that
+message is often "ava@acme.test, PIN 1111" or "Yes, please go ahead", and the grader called the credit and
+upgrade passages *none* 3 times out of 3.) The 7 questions whose requests the policy sends to a person are
+labelled `to_person`, and the gate now counts escalations of the rest:
+
+| Run | Escalated without need | Escalated as the policy says | Searches rewritten | Scenarios at target |
+|---|---|---|---|---|
+| Keyword searches | 4 of 58 | 3 | 14 of 50 | 16 of 16 (one at 2 of 3) |
+| Full-question searches | 0 of 58 | 1 | 5 of 55 | 16 of 16 (all 3 of 3) |
+
+Faithfulness fell from 0.90 to 0.84 in the same run. More replies were scored (54 of 58, up from 43), including
+replies to questions the policy hands to a person, which ask for an email and PIN or offer a ticket; faithfulness
+counts those sentences as unsupported, so those replies are no longer scored. Over two runs with the rows saved,
+faithfulness came back to 0.87–0.89, and the 4 replies that used to escalate scored 0.79–0.90, in line with the
+rest, so the newly answered questions weren't the cause. What's left is mostly the judge: a question's score moves
+by up to 0.5 between runs (data-after-closure: 1.0, then 0.5 for the correct "kept for up to 30 days", against
+"deleted within 30 days"), plus some padding the policy doesn't say ("to protect your privacy and security").
 
 **The eval gate in CI** (`backend/evals/gate.py`, `.github/workflows/evals.yml`) runs the screen, retrieval and
 scenario evals with live models and fails the pull request when a measure misses its bar:
@@ -369,8 +406,9 @@ scenario evals with live models and fails the pull request when a measure misses
 | Answerable questions blocked by MIN_SCORE | 0.00 | ≤ 0.02 |
 | Unanswerable questions answered (through the full search) | 0.00 | ≤ 0.10 |
 | Scenarios meeting 2 of 3 | 1.00 | ≥ 0.90 |
-| Faithfulness (Ragas, gpt-4o-mini judging) | 0.86–0.90 | ≥ 0.80 |
-| Answer relevancy (Ragas, gpt-4o-mini judging) | 0.79 (58 questions) | ≥ 0.55 |
+| Faithfulness (Ragas, gpt-4o-mini judging) | 0.87–0.89 (48 replies) | ≥ 0.80 |
+| Answer relevancy (Ragas, gpt-4o-mini judging) | 0.82–0.85 (48 replies) | ≥ 0.55 |
+| Answerable questions escalated without need | 0.00–0.02 (0.07 before full-question searches) | ≤ 0.05 |
 
 - **When:** a smoke set (20 screen cases, every retrieval question, 4 scenarios) on every pull request, in about
   2 minutes for about 3 cents; everything, plus faithfulness and relevancy, on manual runs and on pull requests
@@ -396,6 +434,61 @@ scenario evals with live models and fails the pull request when a measure misses
 Each model call takes about 0.5–0.9 s, so the number of calls drives latency; the code around them adds
 about 45 ms per turn.
 
+## Load test
+
+How many customers can one backend process serve, and what slows it down first? (`backend/load/`)
+
+- **The stack:** `STUB_MODELS=true docker compose up --build` runs the API image with its own Postgres and
+  Jaeger, capped at 2 CPUs and 1 GiB (about an AWS free-tier t3.micro).
+- **Stand-in models** (`backend/app/stub.py`) replace Gemini: each model call waits 0.6 s and each embedding
+  0.2 s, the medians in the saved traces of real turns, then gives a fixed answer that still goes through the
+  real guard, tools, review and database. So the test measures this server, not Gemini, and costs nothing. A
+  policy question takes 2.7 s this way; real ones took a median of 2.9 s.
+- **The customers** (Locust, `backend/load/locustfile.py`): 6 in 10 ask a policy question, 3 in 10 verify and
+  ask for a credit, 1 in 10 interrupt their own question with a new one. Each waits 3–8 s between
+  conversations. `load/baseline.sh` runs each user count for 100 s and `python -m load.report` writes
+  `backend/load/results/baseline.md`:
+
+| Users | Turns/s | Failed | Policy reply p50 / p95 | Credit reply p50 / p95 | Reply after interrupting | Time to headers p95 |
+|---|---|---|---|---|---|---|
+| 10 | 1.1 | 0% | 2.7 / 2.8 s | 5.2 / 5.3 s | 3.5 / 3.5 s | 22 ms |
+| 50 | 5.7 | 0% | 2.7 / 2.8 s | 5.1 / 5.2 s | 3.5 / 3.6 s | 45 ms |
+| 100 | 11.3 | 0% | 2.7 / 3.1 s | 5.2 / 5.5 s | 3.5 / 3.6 s | 200 ms |
+| 200 | 20.4 | 0% | 3.6 / 4.0 s | 6.1 / 6.5 s | 3.8 / 4.3 s | 610 ms |
+| 300 | 23.1 | 0% | 7.4 / 9.8 s | 9.6 / 12 s | 5.4 / 8.6 s | 2.3 s |
+| 400 | 20.8 | 0% | 15 / 18 s | 17 / 20 s | 5.6 / 14 s | 6.2 s |
+| 600 | 18.1 | 0% | 26 / 31 s | 29 / 41 s | 13 / 30 s | 13 s |
+
+Where a policy turn's time goes, from the Jaeger traces (medians):
+
+| Users | Waiting to start | The agent's turn | Its work outside model calls | Finishing the stream |
+|---|---|---|---|---|
+| 10 | 7 ms | 2.69 s | 250 ms | 0 ms |
+| 200 | 466 ms | 2.72 s | 288 ms | 332 ms |
+| 300 | 1.29 s | 3.17 s | 723 ms | 2.07 s |
+| 600 | 11.2 s | 4.66 s | 2.22 s | 3.90 s |
+
+(The work outside model calls includes the stand-in embedding's 200 ms.)
+
+- **The ceiling is about 200 customers, or 20 turns a second (about 90 in progress at once).** Up to there, a
+  policy reply's p95 stays within 1.5× of an idle server's; at 300 it's 3.5×, and beyond 300 throughput falls
+  while replies wait longer. Nothing failed at any load: the server queues rather than errors.
+- **The first limit is FastAPI's thread pool.** `/chat` is a plain function and its stream a plain generator,
+  so starting a turn and relaying each event both need one of the pool's 40 threads. Up to 200 customers the
+  agent's own turn still takes 2.7 s; all the extra time is spent waiting for a thread.
+- **The second is one process's CPU.** From 300 customers the agent's turn slows too: the server's own work
+  (graph steps, checkpoints, serialising) runs one thread at a time under Python's GIL, and the process holds
+  about one full core.
+- **Interruptions held:** no "reply in progress" errors at any load.
+- **What would move it:** an async chat path removes the thread wait. Past about 20 turns a second, more
+  processes are needed, which first means moving the turn lock and rate limits out of process memory (Redis).
+  At the ceiling the agent makes about 100 model calls a second, so with real models the provider's per-minute
+  limit may bind first.
+- **Real models, from the 88 real turns saved in Postgres** (Dec 3–10, before the rewrite loop): median turn
+  2.9 s, p95 5.5 s; $0.0015 per turn and $0.0026 per conversation. At the ceiling that is about $100 an hour,
+  which `DAILY_BUDGET_USD` caps. The stand-in grader never asks for a rewrite; real searches are rewritten about 9%
+  of the time, at about 1.2 s and two model calls each.
+
 ## Run it locally
 
 You need Python 3.12, Node 20+, a Supabase project with the `vector` extension enabled, and keys for Gemini,
@@ -416,10 +509,19 @@ npm install
 npm run dev                   # http://localhost:3000
 ```
 
-Tests and evals (CI runs the lint, unit tests, frontend build and the smoke eval gate on every pull request):
+Or run the backend in Docker, with its own Postgres and Jaeger (the database is a throwaway, never Supabase):
 
 ```bash
-cd backend && .venv/bin/ruff check app tests evals && .venv/bin/python -m pytest -q   # no network or keys
+docker compose up --build                      # real models, keys from backend/.env; API on :8000, Jaeger on :16686
+STUB_MODELS=true docker compose up --build     # stand-in models: no keys, no cost
+cd backend && load/baseline.sh && .venv/bin/python -m load.report   # the load test, against the stand-in stack
+```
+
+Tests and evals (CI runs the lint, unit tests, Docker build, frontend build and the smoke eval gate on every pull
+request):
+
+```bash
+cd backend && .venv/bin/ruff check app tests evals load && .venv/bin/python -m pytest -q   # no network or keys
 cd backend && LIVE=1 .venv/bin/python -m pytest -q -m live   # against Supabase and the models
 cd backend && .venv/bin/python -m evals.chunking_eval        # chunking trade-offs
 cd backend && .venv/bin/python -m evals.retrieval_eval       # threshold table
@@ -439,9 +541,10 @@ the eval-only packages (Ragas) on top at the same versions, for development and 
 ## Repo
 
 ```
-backend/   FastAPI + LangGraph agent (app/), policies/policy_document.md, tests, evals
+backend/   FastAPI + LangGraph agent (app/), policies/policy_document.md, tests, evals, load (Locust), Dockerfile
+compose.yaml  the backend, a throwaway Postgres and Jaeger, for running locally and load testing
 frontend/  Next.js app: lib/ (state, SSE, voice), components/
-.github/   CI: lint, unit tests, frontend build
+.github/   CI: lint, unit tests, Docker build, frontend build; the eval gate
 docs/      design artboards
 PRD.md     the product requirements
 ```

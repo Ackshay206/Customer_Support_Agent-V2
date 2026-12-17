@@ -99,6 +99,18 @@ CLIENT_IP_HEADER = (os.getenv("CLIENT_IP_HEADER") or "").lower()
 # Eval runs trace to their own LangSmith project, so they never mix with real conversations.
 LANGSMITH_EVAL_PROJECT = os.getenv("LANGSMITH_EVAL_PROJECT") or "lumen-evals"
 
+# Load tests only (backend/load): every model and embedding call becomes a stand-in (app/stub.py), so a load
+# test measures this server rather than the providers, and costs nothing.
+STUB_MODELS = (os.getenv("STUB_MODELS") or "").lower() == "true"
+# The median Flash-Lite call in the saved turn traces: assistant 585 ms, grade 647 ms, screen 660 ms
+# (350 calls, Dec 3-10, 2026).
+STUB_MODEL_SECONDS = 0.6
+# The same traces time a search's embedding and database query together at 228 ms median (74 searches);
+# the local database adds its few milliseconds on top.
+STUB_EMBED_SECONDS = 0.2
+# Hosts a throwaway database runs on: this machine, or the db service in compose.yaml.
+LOCAL_DB_HOSTS = {"localhost", "127.0.0.1", "db"}
+
 DEEPGRAM_URL = "https://api.deepgram.com"
 STT_MODEL = "nova-3"
 TTS_MODEL = "aura-2-thalia-en"

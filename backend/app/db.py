@@ -6,6 +6,7 @@ table gets row-level security, so Supabase's public API can't read it; our owner
 import os
 import time
 from functools import cache
+from urllib.parse import urlparse
 
 from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg.rows import dict_row
@@ -179,6 +180,12 @@ def session_actions(session_id: str) -> list[dict]:
     with pool().connection() as connection:
         rows = connection.execute("SELECT data FROM crm_actions WHERE session_id = %s ORDER BY id", (session_id,))
         return [row[0] for row in rows.fetchall()]
+
+
+def refuse_stub_on_shared_database() -> None:
+    """Raise when STUB_MODELS points at a shared database: stub vectors would break its search, fake turns its data."""
+    if config.STUB_MODELS and urlparse(os.environ["DATABASE_URL"]).hostname not in config.LOCAL_DB_HOSTS:
+        raise RuntimeError("STUB_MODELS is for load tests: point DATABASE_URL at a local database (compose.yaml).")
 
 
 def check() -> bool:

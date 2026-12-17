@@ -48,6 +48,7 @@ def main() -> None:
     flagged = [chunk["id"] for chunk in chunks if injection_phrase(chunk["text"])]
     if flagged:
         raise SystemExit(f"Not indexed, these chunks read like instructions to the model: {flagged}")
+    db.refuse_stub_on_shared_database()
     db.setup_chunks()
     embeddings = rag.embed_documents([chunk["text"] for chunk in chunks])
     rows = [chunk | {"embedding": embedding} for chunk, embedding in zip(chunks, embeddings, strict=True)]

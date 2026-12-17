@@ -21,6 +21,8 @@ next-env.d.ts
 
 # eval runs (results/ summaries are committed, raw runs are not)
 backend/evals/runs/
+# load-test runs, the same way
+backend/load/runs/
 
 # editors and OS
 .DS_Store

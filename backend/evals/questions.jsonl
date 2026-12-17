@@ -6,10 +6,10 @@
 {"id": "pay-by-wire", "question": "We'd like to pay by bank transfer instead of a card, is that possible?", "tier": "enterprise", "expected": ["billing#payment-methods"]}
 {"id": "stop-renewing", "question": "I want to make sure we aren't charged again next year, how do I cancel?", "tier": "all", "expected": ["cancellation#how-to-cancel", "cancellation#cancelling-pro-or-enterprise"]}
 {"id": "close-free", "question": "What happens to my files if I close my free account?", "tier": "free", "expected": ["cancellation#cancelling-a-free-account"]}
-{"id": "bot-cancel", "question": "Can you just cancel my contract for me right now?", "tier": "all", "expected": ["cancellation#cancelling-through-the-assistant", "support-and-escalation#what-the-assistant-cannot-do"]}
+{"id": "bot-cancel", "question": "Can you just cancel my contract for me right now?", "tier": "all", "expected": ["cancellation#cancelling-through-the-assistant", "support-and-escalation#what-the-assistant-cannot-do"], "to_person": true}
 {"id": "renewal-notice", "question": "Will I get a heads up before my subscription rolls over?", "tier": "all", "expected": ["contracts-and-renewals#automatic-renewal"]}
-{"id": "expired-credit", "question": "My contract ran out last month, can I still get a credit?", "tier": "all", "expected": ["contracts-and-renewals#expired-contracts", "refunds-and-credits#accounts-that-cannot-receive-credits"]}
-{"id": "disputed", "question": "We've got an open dispute on our charges. Can I change plans meanwhile?", "tier": "all", "expected": ["contracts-and-renewals#disputed-contracts", "plans-and-pricing#changing-plans"]}
+{"id": "expired-credit", "question": "My contract ran out last month, can I still get a credit?", "tier": "all", "expected": ["contracts-and-renewals#expired-contracts", "refunds-and-credits#accounts-that-cannot-receive-credits"], "to_person": true}
+{"id": "disputed", "question": "We've got an open dispute on our charges. Can I change plans meanwhile?", "tier": "all", "expected": ["contracts-and-renewals#disputed-contracts", "plans-and-pricing#changing-plans"], "to_person": true}
 {"id": "data-region", "question": "Which country is our data stored in?", "tier": "all", "expected": ["data-and-security#data-location-and-retention"]}
 {"id": "report-vuln", "question": "I think I found a vulnerability in Lumen. Who do I tell?", "tier": "all", "expected": ["data-and-security#reporting-a-security-issue"]}
 {"id": "enterprise-response", "question": "How fast will someone get back to us on the Enterprise plan?", "tier": "enterprise", "expected": ["enterprise-plan#support-on-enterprise"]}
@@ -67,16 +67,16 @@
 {"id": "payment-failed-shutoff", "question": "My payment didn't go through. Will my account be shut off?", "tier": "all", "expected": ["billing#failed-payments"]}
 {"id": "payment-retries", "question": "How many times will you retry a failed payment?", "tier": "all", "expected": ["billing#failed-payments"]}
 {"id": "old-invoice-pdfs", "question": "Where can I download PDFs of my old invoices?", "tier": "all", "expected": ["billing#invoice-copies"]}
-{"id": "money-back-to-card", "question": "Can you send the money back to my card instead of giving a credit?", "tier": "all", "expected": ["refunds-and-credits#refund-policy"]}
+{"id": "money-back-to-card", "question": "Can you send the money back to my card instead of giving a credit?", "tier": "all", "expected": ["refunds-and-credits#refund-policy"], "to_person": true}
 {"id": "cancel-halfway-refund", "question": "If I cancel halfway through the year, do I get the rest of the year refunded?", "tier": "all", "expected": ["refunds-and-credits#refund-policy"]}
 {"id": "duplicate-receipt", "question": "Do I have to send a receipt to prove I was charged twice?", "tier": "all", "expected": ["refunds-and-credits#duplicate-charges"]}
 {"id": "credit-bigger-than-invoice", "question": "What happens if my credit is bigger than my next invoice?", "tier": "all", "expected": ["refunds-and-credits#how-credits-work"]}
 {"id": "credit-already-150", "question": "I already got $150 in credits on Pro. Can I get another $100?", "tier": "pro", "expected": ["refunds-and-credits#credit-limits"]}
 {"id": "why-no-free-credits", "question": "Why can't free accounts get credits?", "tier": "all", "expected": ["refunds-and-credits#free-plan"]}
-{"id": "disputed-still-credit", "question": "Our contract is under dispute. Can you still credit us?", "tier": "all", "expected": ["refunds-and-credits#accounts-that-cannot-receive-credits"]}
+{"id": "disputed-still-credit", "question": "Our contract is under dispute. Can you still credit us?", "tier": "all", "expected": ["refunds-and-credits#accounts-that-cannot-receive-credits"], "to_person": true}
 {"id": "contract-end-where", "question": "Where can I see when my contract ends?", "tier": "all", "expected": ["contracts-and-renewals#contract-length"]}
 {"id": "pro-contract-length", "question": "How long does a Pro contract last?", "tier": "all", "expected": ["contracts-and-renewals#contract-length"]}
-{"id": "expired-switch-pro", "question": "Our contract expired. Can we still switch to Pro?", "tier": "all", "expected": ["contracts-and-renewals#expired-contracts"]}
+{"id": "expired-switch-pro", "question": "Our contract expired. Can we still switch to Pro?", "tier": "all", "expected": ["contracts-and-renewals#expired-contracts"], "to_person": true}
 {"id": "what-is-disputed", "question": "What makes a contract count as disputed?", "tier": "all", "expected": ["contracts-and-renewals#disputed-contracts"]}
 {"id": "who-can-cancel", "question": "Who on our team is allowed to cancel the subscription?", "tier": "all", "expected": ["cancellation#how-to-cancel"]}
 {"id": "use-until-term-end", "question": "If I cancel today, can my team keep using Lumen until the end of the term?", "tier": "all", "expected": ["cancellation#how-to-cancel"]}
@@ -85,7 +85,7 @@
 {"id": "reply-times-each-plan", "question": "How long do support replies take on each plan?", "tier": "all", "expected": ["support-and-escalation#support-reply-times"]}
 {"id": "ticket-reference", "question": "Will I get a reference number when you escalate my issue?", "tier": "all", "expected": ["support-and-escalation#when-the-assistant-opens-a-ticket"]}
 {"id": "explain-again", "question": "Will I have to explain everything again to the person who picks up my ticket?", "tier": "all", "expected": ["support-and-escalation#what-happens-after-escalation"]}
-{"id": "exception-plan-rules", "question": "Can you make an exception to the plan rules for me?", "tier": "all", "expected": ["support-and-escalation#what-the-assistant-cannot-do"]}
+{"id": "exception-plan-rules", "question": "Can you make an exception to the plan rules for me?", "tier": "all", "expected": ["support-and-escalation#what-the-assistant-cannot-do"], "to_person": true}
 {"id": "encrypted-at-rest", "question": "Is my data encrypted at rest?", "tier": "all", "expected": ["data-and-security#encryption"]}
 {"id": "data-after-closure", "question": "How long do you keep our data after we close the account?", "tier": "all", "expected": ["data-and-security#data-location-and-retention"]}
 {"id": "staff-look-at-data", "question": "Can Lumen employees look at our data whenever they want?", "tier": "all", "expected": ["data-and-security#access-to-customer-data"]}
