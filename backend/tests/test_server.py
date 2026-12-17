@@ -115,3 +115,9 @@ def test_chat_stops_once_the_daily_budget_is_spent():
     client, traces = client_for(ai("unused"), spend=999.0)
     response = client.post("/chat", json={"session_id": SESSION, "text": "hi"})
     assert response.status_code == 503 and traces == {}
+
+
+def test_health_names_the_stand_in_model_under_stub_models(monkeypatch):
+    monkeypatch.setattr(server, "STUB_MODELS", True)
+    client, _ = client_for(ai("unused"))
+    assert client.get("/health").json()["models"] == ["stub"]

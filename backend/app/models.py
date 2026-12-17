@@ -5,7 +5,7 @@
                            └─ daily quota or timeout: go straight to the fallback
                 fallback ─► reply, or None (the caller answers with FALLBACK_MESSAGE)
 
-SDK retries are off, so every attempt is ours and shows in the trace.
+SDK retries are off, so every attempt is ours and shows in the trace, and in an OpenTelemetry span.
 """
 import time
 from functools import cache
@@ -14,16 +14,23 @@ from typing import Any
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langchain_core.runnables import Runnable, RunnableConfig
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 
 from app import config
+from app.stub import StubChatModel
 from app.util import cost_of, emit, messages_for_trace, text_of
 
 SWITCHED_OFF = "switched off by the debug switch"
 
+TRACER = trace.get_tracer(__name__)
+
 
 @cache
 def load_models() -> list[tuple[str, BaseChatModel]]:
-    """The primary and fallback models as (name, model) pairs, built once."""
+    """The primary and fallback models as (name, model) pairs, built once; one stand-in under STUB_MODELS."""
+    if config.STUB_MODELS:
+        return [("stub", StubChatModel())]
     names = [config.MODEL, config.FALLBACK_MODEL]
     return [(name, init_chat_model(name, timeout=config.LLM_TIMEOUT, max_retries=0)) for name in names]
 
@@ -73,20 +80,34 @@ def trace_attempt(
     }
 
 
-def try_model(name: str, model: Runnable, messages: list, label: str) -> Any | None:
-    """The first good reply from one model within LLM_TRIES attempts, or None."""
-    for attempt in range(1, config.LLM_TRIES + 1):
-        started = time.monotonic()
+def attempt_model(name: str, model: Runnable, messages: list, label: str, attempt: int) -> tuple[Any, Exception | None]:
+    """One call to the model as one span: (the reply, None), or (None, the error)."""
+    started = time.monotonic()
+    attributes = {"gen_ai.operation.name": label, "gen_ai.request.model": name, "lumen.attempt": attempt}
+    with TRACER.start_as_current_span(f"model {label}", attributes=attributes) as span:
         try:
             result = model.invoke(messages)
         except Exception as error:  # the boundary: any provider failure becomes a trace, not a crash
-            emit(trace_attempt(label, name, attempt, started, messages, None, error))
-            if is_daily_quota(error) or is_timeout(error) or attempt == config.LLM_TRIES:
-                return None
-            time.sleep(config.RETRY_BASE * 2 ** (attempt - 1))
-        else:
-            emit(trace_attempt(label, name, attempt, started, messages, result, None))
+            event = trace_attempt(label, name, attempt, started, messages, None, error)
+            span.set_status(Status(StatusCode.ERROR, event["error"]))
+            emit(event)
+            return None, error
+        event = trace_attempt(label, name, attempt, started, messages, result, None)
+        span.set_attributes({"gen_ai.usage.input_tokens": event["input_tokens"],
+                             "gen_ai.usage.output_tokens": event["output_tokens"]})
+    emit(event)
+    return result, None
+
+
+def try_model(name: str, model: Runnable, messages: list, label: str) -> Any | None:
+    """The first good reply from one model within LLM_TRIES attempts, or None."""
+    for attempt in range(1, config.LLM_TRIES + 1):
+        result, error = attempt_model(name, model, messages, label, attempt)
+        if error is None:
             return result
+        if is_daily_quota(error) or is_timeout(error) or attempt == config.LLM_TRIES:
+            return None
+        time.sleep(config.RETRY_BASE * 2 ** (attempt - 1))
     return None
 
 

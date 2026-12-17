@@ -9,6 +9,7 @@ from app import db, rag, tools
 from app.agent import build_agent
 from app.events import turn_events
 from app.prompts import GAP_NOTE, PARTIAL_NOTE, SEARCH_DOWN_NOTE
+from app.stub import StubEmbeddings
 from tests.fakes import FakeModel, ai
 
 # Relative to the threshold, so these tests keep passing when the retrieval eval moves it.
@@ -346,3 +347,12 @@ def test_the_search_graphs_steps_and_model_traces_reach_the_chat(monkeypatch):
     assert any(e["type"] == "step" and e["id"].startswith("grade-") and e.get("detail") == "answers" for e in events)
     assert any(e["type"] == "trace" and e.get("label") == "grade" for e in events)
     assert "".join(e["text"] for e in events if e["type"] == "token") == "Here is the policy."
+
+
+def test_stub_models_embed_with_the_stand_in(monkeypatch):
+    monkeypatch.setattr(rag, "STUB_MODELS", True)
+    rag.embedder.cache_clear()
+    try:
+        assert isinstance(rag.embedder(), StubEmbeddings)
+    finally:
+        rag.embedder.cache_clear()

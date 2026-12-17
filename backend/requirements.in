@@ -13,3 +13,9 @@ uvicorn[standard]
 httpx
 langchain-text-splitters
 langsmith>=0.16
+# OpenTelemetry: model, HTTP and database spans, exported over OTLP when an endpoint is set (FastAPI 0.165+
+# traces requests itself once a tracer provider is set).
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-http
+opentelemetry-instrumentation-httpx
+opentelemetry-instrumentation-psycopg

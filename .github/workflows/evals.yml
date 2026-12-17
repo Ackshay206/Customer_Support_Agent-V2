@@ -52,9 +52,11 @@ jobs:
         run: python -m app.ingest
       - name: Run the eval gate
         run: python -m evals.gate $([ "$FULL" = "true" ] || echo --smoke)
-      - name: Keep the report
+      - name: Keep the report and the answer rows
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: eval-gate-report
-          path: backend/evals/results/gate*.md
+          path: |
+            backend/evals/results/gate*.md
+            backend/evals/runs/answers-*.jsonl

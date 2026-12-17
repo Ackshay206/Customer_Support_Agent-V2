@@ -122,7 +122,11 @@ def policy_reply(found: dict) -> tuple[str, dict]:
 
 @tool(response_format="content_and_artifact")
 def search_policy(query: str, config: RunnableConfig, tier: str = "all") -> tuple[str, dict]:
-    """Search Lumen's policies to answer a question; pass the customer's plan as tier once you know it."""
+    """Search Lumen's policies to answer a question; pass the customer's plan as tier once you know it.
+
+    Write the query as the customer's question in one full sentence, never a list of keywords: the passages
+    found are checked against it, and keywords lose what was asked (e.g. "Can I be billed in euros instead of
+    dollars?", not "billing currency euros")."""
     if failing(config, "search_policy"):
         return service_down("search_policy")
     tier = tier.strip().lower()

@@ -12,19 +12,26 @@ from functools import cache
 from typing import Literal, TypedDict
 from uuid import uuid4
 
+from langchain_core.embeddings import Embeddings
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langsmith import traceable
+from opentelemetry import trace
 from pydantic import BaseModel
 
 from app import db
-from app.config import EMBED_DIMS, EMBED_MODEL, GRADE_LABEL, MAX_SEARCHES, MIN_SCORE, REWRITE_LABEL, TOP_K
+from app.config import (
+    EMBED_DIMS, EMBED_MODEL, GRADE_LABEL, MAX_SEARCHES, MIN_SCORE, REWRITE_LABEL, STUB_MODELS, TOP_K,
+)
 from app.models import call_model, load_models
 from app.prompts import GRADE_PROMPT, REWRITE_PROMPT
+from app.stub import StubEmbeddings
 from app.util import emit, text_of
+
+TRACER = trace.get_tracer(__name__)
 
 
 class Grade(BaseModel):
@@ -48,8 +55,10 @@ class SearchState(TypedDict, total=False):
 
 
 @cache
-def embedder() -> GoogleGenerativeAIEmbeddings:
-    """The Gemini embedding model, built once."""
+def embedder() -> Embeddings:
+    """The Gemini embedding model, or the stand-in under STUB_MODELS, built once."""
+    if STUB_MODELS:
+        return StubEmbeddings()
     return GoogleGenerativeAIEmbeddings(model=EMBED_MODEL, output_dimensionality=EMBED_DIMS)
 
 
@@ -200,5 +209,7 @@ def outcome(hits: list[dict], verdict: str, reason: str, searches: int = 1) -> d
 
 def search(query: str, tier: str, config: RunnableConfig | None = None) -> dict:
     """The passages this tier can see for the query and the grader's verdict, after at most MAX_SEARCHES searches."""
-    final = POLICY_SEARCH.invoke({"question": query, "tier": tier}, config)
+    with TRACER.start_as_current_span("policy search", attributes={"lumen.tier": tier}) as span:
+        final = POLICY_SEARCH.invoke({"question": query, "tier": tier}, config)
+        span.set_attributes({"lumen.verdict": final["verdict"], "lumen.searches": final["searches"]})
     return outcome(final.get("hits", []), final["verdict"], final["reason"], final["searches"])

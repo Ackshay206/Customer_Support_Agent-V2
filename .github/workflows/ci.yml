@@ -20,8 +20,16 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       # The eval lock: the app's packages plus Ragas, which the eval tests import.
       - run: pip install -r requirements-evals.txt -r requirements-dev.txt
-      - run: ruff check app tests evals
+      - run: ruff check app tests evals load
       - run: python -m pytest -q
+
+  # The image compose.yaml and a server run: it builds, and the app imports inside it.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t lumen-api backend
+      - run: docker run --rm lumen-api python -c "import app.server"
 
   frontend:
     runs-on: ubuntu-latest
