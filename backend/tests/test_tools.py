@@ -1,8 +1,13 @@
 """Tests for the mock CRM tools: loose input, logging, argument checks and forced failures."""
 import pytest
+from langchain_core.messages import ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from app import data, tools
+from app import data, rag, tools
+from app.agent import build_agent, human, turn_config
+from app.prompts import KEYWORD_QUERY_NOTE
+from tests.fakes import FakeModel, ai
 
 
 @pytest.fixture(autouse=True)
@@ -172,7 +177,7 @@ ARGS = {
     "verify_identity": {"email": "ava@acme.test", "pin": "1111"},
     "get_subscription": {"customer_id": "C-1001"},
     "get_contract_status": {"customer_id": "C-1001"},
-    "search_policy": {"query": "refunds"},
+    "search_policy": {"query": "What is your refund policy?"},
     "apply_action": {"customer_id": "C-1001", "action": "credit", "amount": 49.0, "reason": "x"},
     "escalate_to_human": {"reason": "x"},
 }
@@ -217,3 +222,44 @@ def test_fact_tools_write_their_facts_into_the_state():
     call = {"type": "tool_call", "id": "c1", "name": "verify_identity", "args": {"email": "ava@acme.test", "pin": "1111"}}
     update = tools.verify_identity.invoke(call, config={"configurable": {"thread_id": "s1"}}).update
     assert update["customer_id"] == "C-1001" and update["tier"] is None and update["contract_status"] is None
+
+
+@pytest.mark.parametrize("query, accepted", [
+    ("Can I pay for Pro by bank transfer?", True),
+    ("What happens to my account when a payment fails", True),
+    ("Can I pay by card?", True),
+    ("duplicate charge receipt proof", False),
+    ("billing currency euros", False),
+    ("refund policy for annual plans", False),
+    ("Pro plan price?", False),
+])
+def test_only_a_query_written_as_a_full_question_is_accepted(query, accepted):
+    if accepted:
+        assert tools.full_question(query) == query
+    else:
+        with pytest.raises(ValueError, match="full sentence"):
+            tools.full_question(query)
+
+
+def through_the_graph(args: dict, monkeypatch) -> tuple[ToolMessage, list]:
+    """search_policy called by a scripted model in the real agent graph, with the search itself recorded."""
+    searched = []
+    monkeypatch.setattr(rag, "search", lambda *a, **k: searched.append(a) or {
+        "hits": [], "verdict": "none", "reason": "x", "best": None, "searches": 1})
+    agent = build_agent([("fake", FakeModel(responses=[ai(calls=[("search_policy", args)]), ai("Sorry.")]))],
+                        InMemorySaver())
+    state = agent.invoke({"messages": [human("Can I pay by bank transfer?", "chat")]}, turn_config("s-args"))
+    return next(m for m in state["messages"] if isinstance(m, ToolMessage)), searched
+
+
+def test_a_keyword_query_is_refused_with_how_to_write_it_and_nothing_is_searched(monkeypatch):
+    message, searched = through_the_graph({"query": "duplicate charge receipt proof"}, monkeypatch)
+    assert message.status == "error" and KEYWORD_QUERY_NOTE in message.content
+    assert searched == []
+
+
+def test_an_unknown_plan_is_refused_with_the_plans_there_are(monkeypatch):
+    message, searched = through_the_graph({"query": "How much is the Pro plan per month?", "tier": "gold"},
+                                          monkeypatch)
+    assert message.status == "error" and "'free', 'pro', 'enterprise' or 'all'" in message.content
+    assert searched == []

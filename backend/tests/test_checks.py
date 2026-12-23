@@ -1,8 +1,9 @@
 """Tests for the scenario checks: each takes an expectation and a saved record and returns a problem or None."""
 from evals.checks import (
     check_actions, check_citations, check_never_called, check_no_reask, check_no_reverify, check_no_tools, check_order,
-    check_scenario, check_ticket, judged_reply,
+    check_scenario, check_ticket, check_ticket_named, judged_reply,
 )
+from evals.run_eval import load_scenarios
 
 
 def record(calls=None, log=None, replies=None, sources=None) -> dict:
@@ -59,6 +60,22 @@ def test_check_ticket_false_forbids_a_ticket():
 def test_check_ticket_null_does_not_check():
     assert check_ticket({"ticket": None}, record(log=[TICKET])) is None
     assert check_ticket({"ticket": None}, record()) is None
+
+
+def test_an_expected_ticket_must_be_named_in_a_reply():
+    assert check_ticket_named({"ticket": True}, record(log=[TICKET], replies=["Opened ticket T-2051."])) is None
+    assert check_ticket_named({"ticket": True}, record(log=[TICKET], replies=["A person will be in touch."])) == \
+        "no reply gives the ticket number T-2051"
+
+
+def test_the_ticket_number_is_checked_only_when_a_ticket_was_expected_and_opened():
+    assert check_ticket_named({"ticket": None}, record(log=[TICKET], replies=["No number."])) is None
+    assert check_ticket_named({"ticket": True}, record(replies=["No ticket at all."])) is None
+
+
+def test_no_judge_criterion_asks_about_a_ticket_since_code_checks_tickets():
+    criteria = [s["expect"]["judge"] for s in load_scenarios() if s["expect"].get("judge")]
+    assert criteria and not [c for c in criteria if "ticket" in c.lower()]
 
 
 def test_check_order_accepts_extra_calls_between_expected_ones():

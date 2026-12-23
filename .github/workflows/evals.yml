@@ -1,7 +1,7 @@
 # The eval gate (backend/evals/gate.py) against live Gemini calls.
 # Pull requests run the smoke set (~3 cents); manual runs and pull requests labelled full-evals run
-# everything, plus faithfulness and relevancy (~45 cents). Needs the GOOGLE_API_KEY secret, and
-# OPENAI_API_KEY for the full run's Ragas judge (gpt-4o-mini).
+# everything, plus the answer eval (~50 cents, ~25 minutes). Needs the GOOGLE_API_KEY secret, and
+# OPENAI_API_KEY for the judges (gpt-4o-mini): the scenario judge on every run, Ragas on full runs.
 name: Evals
 
 on:

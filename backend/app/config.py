@@ -53,6 +53,8 @@ GRADE_LABEL = "Checking the passages answer the question"
 REWRITE_LABEL = "Rewriting the search"
 SCREEN_LABEL = "Checking the message"
 REVIEW_LABEL = "Checking the reply"
+# Shown on that step when the reply said it took an action and the review makes the tool call instead.
+CORRECTED_DETAIL = "said it took an action without calling the tool; calling it now"
 
 EMBED_MODEL = "gemini-embedding-001"
 # Full size. No vector index at ~50 rows, so pgvector's 2000-dim index limit doesn't apply.
@@ -65,6 +67,11 @@ MIN_SCORE = 0.65
 # One rewrite at most: each extra search adds ~1.2 s (rewrite, embed, grade), which a voice reply can
 # afford once. The eval gate decides whether a third search would earn its time.
 MAX_SEARCHES = 2
+
+# search_policy refuses shorter queries: the grader judges the passages against the query, and a few keywords
+# lose what was asked ("duplicate charge receipt proof" was graded "none" where the full question got "answers").
+QUESTION_MIN_WORDS = 4     # "Pro plan price?" says too little to grade against; "Can I pay by card?" is enough
+STATEMENT_MIN_WORDS = 6    # without a question mark, only a full sentence: "refund policy for annual plans" is 5
 
 ACCOUNT_TOOLS = {"get_subscription", "get_contract_status", "apply_action"}
 # verify_identity is guarded too: its email and PIN must come from the customer.

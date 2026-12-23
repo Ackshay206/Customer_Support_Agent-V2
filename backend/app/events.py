@@ -17,7 +17,7 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph.state import CompiledStateGraph
 
 from app.agent import FACT_KEYS, finish_stuck_turn, human, repair_dangling_calls, turn_config
-from app.config import REVIEW_LABEL, SCREEN_LABEL, TOOL_LABELS
+from app.config import CORRECTED_DETAIL, REVIEW_LABEL, SCREEN_LABEL, TOOL_LABELS
 from app.prompts import CANCELLED_NOTE, NOT_RUN_NOTE
 from app.util import text_of
 
@@ -61,7 +61,7 @@ def new_turn(values: dict) -> dict:
     """The bookkeeping for one turn: the open tool calls, the sources seen, the reply and the totals."""
     # Passages from earlier turns are still in the conversation, so citing them is fair.
     return {"calls": {}, "sources": [], "known": sources_in(values.get("messages", [])), "reply": "",
-            "message_id": None, "facts": {key: values.get(key) for key in FACT_KEYS},
+            "message_id": None, "message_start": 0, "facts": {key: values.get(key) for key in FACT_KEYS},
             "totals": {"input_tokens": 0, "output_tokens": 0, "cost": 0.0}}
 
 
@@ -73,8 +73,10 @@ def token_event(chunk, metadata: dict, turn: dict) -> dict | None:
     if not text:
         return None
     # A new message in the same turn starts a new paragraph.
-    if chunk.id != turn["message_id"] and turn["reply"]:
-        text = "\n\n" + text
+    if chunk.id != turn["message_id"]:
+        turn["message_start"] = len(turn["reply"])
+        if turn["reply"]:
+            text = "\n\n" + text
     turn["message_id"] = chunk.id
     turn["reply"] += text
     return {"type": "token", "text": text}
@@ -105,9 +107,16 @@ def screen_events(message: AIMessage, turn: dict) -> list[dict]:
 
 
 def review_events(message: AIMessage, turn: dict) -> list[dict]:
-    """The refused check and the replacement text, when the review withheld the reply."""
-    turn["reply"] = text_of(message)
-    return [check_step(REVIEW_LABEL, message.response_metadata["withheld"]), {"type": "replace", "text": turn["reply"]}]
+    """The refused check and the replacement text when the review withheld the reply; when it made the call the
+    reply only described, the reply's text taken back and a step for the call."""
+    if "withheld" in message.response_metadata:
+        turn["reply"] = text_of(message)
+        detail = message.response_metadata["withheld"]
+    else:
+        turn["reply"] = turn["reply"][:turn["message_start"]]
+        detail = CORRECTED_DETAIL
+    events = [check_step(REVIEW_LABEL, detail), {"type": "replace", "text": turn["reply"]}]
+    return events + assistant_events(message, turn)
 
 
 def result_events(message: ToolMessage, turn: dict) -> list[dict]:

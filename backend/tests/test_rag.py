@@ -50,7 +50,7 @@ def fake_search(monkeypatch, hits: list[dict], graded: rag.Grade | None = None) 
     return tiers
 
 
-def search(query: str = "I was charged twice", tier: str = "pro", **configurable):
+def search(query: str = "Was I charged twice this month?", tier: str = "pro", **configurable):
     """Invoke search_policy the way the graph does and return its ToolMessage."""
     call = {"type": "tool_call", "id": "c1", "name": "search_policy", "args": {"query": query, "tier": tier}}
     return tools.search_policy.invoke(call, config={"configurable": {"thread_id": "s1", **configurable}})
@@ -140,12 +140,6 @@ def test_grader_unavailable_returns_search_down(monkeypatch):
     assert message.content == SEARCH_DOWN_NOTE
     assert message.artifact["failed"] is True
     assert message.artifact["verdict"] == "unavailable"
-
-
-def test_unknown_tier_searches_all(monkeypatch):
-    tiers = fake_search(monkeypatch, HITS, rag.Grade(verdict="answers", reason="ok"))
-    search(tier="gold")
-    assert tiers == ["all"]
 
 
 def test_plan_names_match_in_any_case(monkeypatch):
@@ -276,9 +270,10 @@ def loop_search(monkeypatch, results: list, grades: list, rewritten: str | None 
 
 def test_passages_that_fall_short_get_one_search_rewritten_around_whats_missing(monkeypatch):
     seen = loop_search(monkeypatch, [HITS, [FREE, *HITS]], [PARTIAL, ANSWERS])
-    message = search("downtime credit", tier="free")
-    assert seen["queries"] == ["downtime credit", "Can Free accounts get credits?"]
-    assert seen["rewrites"] == [{"question": "downtime credit", "missing": "whether Free accounts get credits",
+    message = search("Can I get a credit for the downtime?", tier="free")
+    assert seen["queries"] == ["Can I get a credit for the downtime?", "Can Free accounts get credits?"]
+    assert seen["rewrites"] == [{"question": "Can I get a credit for the downtime?",
+                                 "missing": "whether Free accounts get credits",
                                  "tier": "free"}]
     assert seen["graded"] == [[h["id"] for h in HITS], [h["id"] for h in HITS] + ["free-plan#2"]]
     assert "[free-plan#2] Text of free-plan#2." in message.content
@@ -341,7 +336,7 @@ def test_the_search_graphs_steps_and_model_traces_reach_the_chat(monkeypatch):
     monkeypatch.setattr(rag, "retrieve", lambda query, tier: HITS)
     graded = ai(calls=[("Grade", {"verdict": "answers", "reason": "says how double charges are credited"})])
     monkeypatch.setattr(rag, "load_models", lambda: [("fake", FakeModel(responses=[graded]))])
-    replies = [ai(calls=[("search_policy", {"query": "charged twice"})]), ai("Here is the policy.")]
+    replies = [ai(calls=[("search_policy", {"query": "Was I charged twice this month?"})]), ai("Here is the policy.")]
     agent = build_agent([("fake", FakeModel(responses=replies))], InMemorySaver())
     events = list(turn_events(agent, "s-stream", "Was I charged twice?"))
     assert any(e["type"] == "step" and e["id"].startswith("grade-") and e.get("detail") == "answers" for e in events)

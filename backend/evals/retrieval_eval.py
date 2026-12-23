@@ -4,7 +4,9 @@
 """
 from app import db, rag
 from app.config import TOP_K
-from evals.answers import HERE, load_questions, locate, plain_document, recall_of, reciprocal_rank, section_spans
+from evals.answers import (
+    HERE, answer_sets, load_questions, locate, plain_document, recall_of, reciprocal_rank, section_spans,
+)
 
 THRESHOLDS = [round(0.40 + 0.05 * step, 2) for step in range(9)]  # 0.40 ... 0.80
 EXTENDED = [0.85, 0.90]  # added only when the pick lands on the last threshold
@@ -19,9 +21,10 @@ def run(questions: list[dict]) -> list[dict]:
     for question in questions:
         hits = db.search_chunks(rag.embed_query(question["question"]), question["tier"], TOP_K)
         spans = [locate(hit["text"], plain) for hit in hits]
-        answerable = bool(question["expected"])
-        recall = recall_of(question["expected"], spans, sections) if answerable else None
-        rank = reciprocal_rank(question["expected"], spans, sections) if answerable else None
+        answerable, sets = bool(question["expected"]), answer_sets(question)
+        # A plan's own passage can answer as well as the shared one: the best set counts, and either can rank.
+        recall = max(recall_of(ids, spans, sections) for ids in sets) if answerable else None
+        rank = reciprocal_rank([i for ids in sets for i in ids], spans, sections) if answerable else None
         rows.append({"id": question["id"], "expected": question["expected"], "recall": recall, "rr": rank,
                      "hits": [{"id": hit["id"], "score": hit["score"]} for hit in hits]})
     return rows

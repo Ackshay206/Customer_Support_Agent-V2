@@ -1,16 +1,21 @@
 """Tests for the agent graph: the guard, facts written by tools, the scripted flows and the half-finished turns."""
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphRecursionError
+from langgraph.graph import END
+from pydantic import Field
 
 from app import data, models
 from app.agent import (
     account_problem,
     after_assistant,
     after_guard,
+    after_review,
     ask,
     build_agent,
+    corrected_this_turn,
     finish_stuck_turn,
     guard,
     human,
@@ -18,6 +23,7 @@ from app.agent import (
     turn_config,
 )
 from app.config import LLM_TRIES, RECURSION_LIMIT
+from app.guardrails import CLAIM_PROBLEM
 from app.prompts import (
     BLOCKED_MESSAGE, CANCELLED_NOTE, FALLBACK_MESSAGE, MADE_UP_IDENTITY_NOTE, MODE_RULES, NOT_RUN_NOTE,
     ONE_ACTION_NOTE, SWITCH_NOTE, WITHHELD_INPUT, WITHHELD_MESSAGE,
@@ -424,3 +430,87 @@ def test_a_reply_with_a_made_up_reference_is_withheld():
     agent = build([ai("Done! Your credit reference is CR-9999.")])
     assert ask(agent, "s1", "credit me please") == WITHHELD_MESSAGE
     assert agent.get_state(turn_config("s1")).values["messages"][-1].content == WITHHELD_MESSAGE
+
+
+class ChoiceModel(FakeModel):
+    """A scripted model that records the tool_choice each call was made with (None when the model may choose)."""
+
+    used: list = Field(default_factory=list)
+
+    def bind_tools(self, tools, **kwargs):
+        choice = kwargs.get("tool_choice")
+
+        def reply(messages):
+            self.used.append(choice)
+            return self.invoke(messages)
+        return RunnableLambda(reply)
+
+
+CLAIM = "I can't confirm that from the policy, so I am escalating this to a person."
+ESCALATE = ("escalate_to_human", {"reason": "the policy doesn't say"})
+
+
+def claim_turn(*script: AIMessage, session: str = "s-claim") -> tuple[ChoiceModel, dict]:
+    """The model and the final state after one turn of a scripted reply that claims an escalation."""
+    model = ChoiceModel(responses=[ai(CLAIM), *script])
+    state = build_agent([("fake", model)], InMemorySaver()).invoke(
+        {"messages": [human("Will my account be shut off?", "chat")]}, turn_config(session))
+    return model, state
+
+
+def test_a_reply_that_claims_a_ticket_no_tool_opened_is_replaced_by_the_call_it_described():
+    model, state = claim_turn(ai(calls=[ESCALATE]), ai("Ticket T-2051 is open; a person will reply in 72 hours."))
+    assert model.used == [None, "escalate_to_human", None]
+    assert CLAIM not in [message.content for message in state["messages"]]
+    assert [entry["kind"] for entry in data.session_log("s-claim")] == ["ticket"]
+    made = next(m for m in state["messages"] if isinstance(m, AIMessage) and m.response_metadata.get("corrected"))
+    assert made.tool_calls[0]["name"] == "escalate_to_human"
+    assert state["messages"][-1].content.startswith("Ticket T-2051 is open")
+
+
+def test_a_second_claim_in_the_same_turn_is_withheld_instead_of_corrected_again():
+    credit = {"customer_id": "C-1001", "action": "credit", "amount": 20, "reason": "x"}
+    credit_call = ai(calls=[("apply_action", credit)])
+    model, state = claim_turn(ai(calls=[ESCALATE]), ai("I've applied a $20.00 credit to your account."), credit_call)
+    assert state["messages"][-1].response_metadata["withheld"] == CLAIM_PROBLEM
+    assert model.used == [None, "escalate_to_human", None]
+    assert [entry["kind"] for entry in data.session_log("s-claim")] == ["ticket"]
+
+
+def test_a_claim_is_withheld_when_the_forced_call_never_comes():
+    _, state = claim_turn(ai("Sorry, I can't do that."))
+    assert state["messages"][-1].content == WITHHELD_MESSAGE
+    assert data.session_log("s-claim") == []
+
+
+def test_an_offer_to_pass_the_question_on_is_sent_as_it_is():
+    model = ChoiceModel(responses=[ai("Would you like me to pass the rest to a person?")])
+    agent = build_agent([("fake", model)], InMemorySaver())
+    assert ask(agent, "s-offer", "Will my account be shut off?") == "Would you like me to pass the rest to a person?"
+    assert data.session_log("s-offer") == []
+
+
+def corrected_call() -> AIMessage:
+    return AIMessage(content="", tool_calls=[{"name": "escalate_to_human", "args": {}, "id": "c-fix"}],
+                     response_metadata={"corrected": "escalate_to_human"})
+
+
+@pytest.mark.parametrize("messages, expected", [
+    ([HumanMessage(content="Shut off?"), corrected_call(), ToolMessage(content="T-2051", tool_call_id="c-fix"),
+      AIMessage(content="I have escalated it.")], True),
+    ([HumanMessage(content="Shut off?"), corrected_call(), ToolMessage(content="T-2051", tool_call_id="c-fix"),
+      AIMessage(content="Done."), HumanMessage(content="And my invoice?"), AIMessage(content="I've credited you.")],
+     False),
+])
+def test_the_review_corrects_a_claim_at_most_once_a_turn(messages, expected):
+    assert corrected_this_turn(messages) is expected
+
+
+@pytest.mark.parametrize("last, expected", [
+    (ai("Ticket T-2051 is open."), END),
+    (ai(calls=[ESCALATE]), "tools"),
+    (ai(calls=[("apply_action", {"customer_id": "C-1001", "action": "credit", "amount": 20, "reason": "x"})]),
+     "guard"),
+])
+def test_after_review_sends_a_call_the_review_made_on_like_any_other(last, expected):
+    assert after_review({"messages": [last]}) == expected

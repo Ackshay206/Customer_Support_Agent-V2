@@ -1,5 +1,5 @@
 """Tests for scoring the retrieval eval: recall, answerable questions blocked, unanswerable ones passed."""
-from evals.answers import load_questions, plain_document, section_spans
+from evals.answers import answer_sets, load_questions, plain_document, section_spans
 from evals.retrieval_eval import mrr_of, pick_threshold, score_thresholds
 
 
@@ -45,6 +45,21 @@ def test_every_expected_section_exists_and_is_visible_to_the_questions_plan():
         for section in question["expected"]:
             assert section in tiers, (question["id"], section)
             assert tiers[section] in ("all", question["tier"]), (question["id"], section)
+
+
+def test_every_also_section_is_a_plans_own_passage_answering_a_question_any_plan_can_ask():
+    tiers = {span["id"]: span["tier"] for span in section_spans(plain_document())}
+    with_also = [question for question in load_questions() if question.get("also")]
+    assert len(with_also) == 7
+    for question in with_also:
+        assert question["tier"] == "all", question["id"]
+        assert all(tiers.get(section) not in (None, "all") for section in question["also"]), question["id"]
+
+
+def test_a_question_is_answered_by_its_expected_passages_or_by_its_also_passages():
+    assert answer_sets({"expected": ["plans#prices"]}) == [["plans#prices"]]
+    assert answer_sets({"expected": ["plans#prices"], "also": ["pro-plan#what-pro-includes"]}) == [
+        ["plans#prices"], ["pro-plan#what-pro-includes"]]
 
 
 def test_the_questions_are_85_answerable_and_20_unanswerable_with_unique_ids():
