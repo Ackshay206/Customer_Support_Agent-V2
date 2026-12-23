@@ -15,9 +15,15 @@ FOUND = 0.9
 
 
 def load_questions() -> list[dict]:
-    """The rows of questions.jsonl; "expected" names the `## ` passages that answer each one, and "to_person"
-    marks requests the policy hands to a person, which the agent is right to escalate."""
+    """The rows of questions.jsonl; "expected" names the `## ` passages that answer each one, "also" a plan's own
+    passages that answer it on their own, and "outcome" says what the agent should do instead of answering:
+    "verify" the customer first, hand it to a "person", or open a "ticket" because the policy doesn't cover it."""
     return [json.loads(line) for line in (HERE / "questions.jsonl").read_text().splitlines() if line.strip()]
+
+
+def answer_sets(question: dict) -> list[list[str]]:
+    """The sets of passages that each answer the question on their own: "expected", then "also" if it has one."""
+    return [question["expected"]] + ([question["also"]] if question.get("also") else [])
 
 
 def slug(text: str) -> str:

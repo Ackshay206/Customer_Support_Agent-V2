@@ -16,6 +16,9 @@ LABELS = {
     ("assistant", "tools"): "other tools",
     ("guard", "tools"): "allowed",
     ("guard", "assistant"): "refused",
+    ("review", "__end__"): "reply stands or is withheld",
+    ("review", "guard"): "claimed an account action",
+    ("review", "tools"): "claimed a ticket",
 }
 
 

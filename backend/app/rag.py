@@ -82,7 +82,7 @@ def as_documents(hits: list[dict]) -> dict:
 
 @traceable(run_type="retriever", name="retrieve_policies", process_outputs=as_documents)
 def retrieve(query: str, tier: str) -> list[dict]:
-    """The TOP_K passages closest to the query among those this tier can see, best first."""
+    """The TOP_K passages closest to the query, best first: every plan's when the plan is unknown ("all")."""
     return db.search_chunks(embed_query(query), tier, TOP_K)
 
 

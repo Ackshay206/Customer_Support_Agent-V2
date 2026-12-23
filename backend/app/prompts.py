@@ -58,8 +58,9 @@ GRADE_PROMPT = """Decide whether these Lumen policy passages answer the customer
 - none: they don't answer it, even if they are on the same topic.
 
 Judge only from the passages, not from what you know, and only against what the question asks: details it
-doesn't ask about never make an answer partial. Give a one-line reason, and unless they answer it, say in a few
-words which part of the question they leave out.
+doesn't ask about never make an answer partial. When the plan isn't known, passages that give the answer for each
+plan the question could apply to answer it; an unknown plan is never itself a missing part. Give a one-line reason,
+and unless they answer it, say in a few words which part of the question they leave out.
 
 Question: {query}
 Customer's plan: {plan}
@@ -94,8 +95,12 @@ GAP_NOTE = (
 
 PARTIAL_NOTE = (
     "These passages only partly answer the question ({reason}). Answer only what they cover, cite "
-    "them, say what you couldn't confirm, and escalate the rest to a person."
+    "them, and say what you couldn't confirm. If the customer is asking for something only a person can "
+    "approve or do, escalate it; otherwise offer to pass the rest to a person, and open a ticket only if "
+    "they want one."
 )
+
+KEYWORD_QUERY_NOTE = "Write the query as the customer's question in one full sentence, not a list of keywords."
 
 SEARCH_DOWN_NOTE = "The policy search is unavailable right now; tell the customer and escalate."
 

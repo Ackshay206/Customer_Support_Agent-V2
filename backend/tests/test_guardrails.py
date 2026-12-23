@@ -2,7 +2,7 @@
 import pytest
 
 from app import data, guardrails
-from app.guardrails import Screen, injection_phrase, injection_reason, reply_problem
+from app.guardrails import Screen, claimed_action, injection_phrase, injection_reason, reply_problem
 from tests.fakes import FakeModel
 
 SCREEN_MODELS = [("fake", FakeModel(responses=[]))]
@@ -71,3 +71,46 @@ def test_review_passes_references_the_tools_made_or_the_customer_gave():
 def test_review_passes_the_customers_own_details():
     reply = "Thanks Ava Patel, you're verified as C-1001 (ava@acme.test)."
     assert reply_problem(reply, "C-1001", "s1", "ava@acme.test 1111") is None
+
+
+# Replies the agent wrote in the 2026-12-17 probes, ending turns where no tool was called.
+@pytest.mark.parametrize("reply, tool", [
+    ("I can't confirm the Free case, so I am escalating this to a human agent so someone can assist you further.",
+     "escalate_to_human"),
+    ("Since I cannot confirm that part from the policy passages, I must escalate it.", "escalate_to_human"),
+    ("Because of this, I am opening a support ticket so a team member can follow up with you.", "escalate_to_human"),
+    ("Your account stays active during retries.\n\nTicket created successfully!", "escalate_to_human"),
+    ("I will escalate this to a person so they can follow up with you.", "escalate_to_human"),
+    ("I have opened ticket T-2051 for you.", "escalate_to_human"),
+    ("I've applied a $20.00 credit to your account.", "apply_action"),
+    ("A credit of $49.00 has been applied to your next invoice.", "apply_action"),
+    ("I've switched your plan to Enterprise.", "apply_action"),
+    ("I'll upgrade you to Pro right away.", "apply_action"),
+])
+def test_a_reply_that_says_it_took_an_action_no_tool_took_names_that_tool(reply, tool):
+    assert claimed_action(reply, "claims-none") == tool
+
+
+@pytest.mark.parametrize("reply", [
+    "Would you like me to escalate this to a person so they can answer regarding the Free plan?",
+    "If you'd like, please share your account details and I can assist further or escalate to a team member.",
+    "I can open a ticket so a person can look at what happens after the retries.",
+    "I need to escalate this to a person. Could you share your email and PIN so I can attach your account?",
+    "After the third failure, a person from the billing team contacts the owner [billing#4].",
+    "Yes, you will get a reference number when an issue is escalated.",
+    "When a ticket is opened, the person who picks it up can see this conversation.",
+    "Credits are applied to the next invoice, and a plan change takes effect then too.",
+    "If you switch plans today, the new plan starts on the next invoice.",
+])
+def test_questions_offers_and_policy_descriptions_are_not_claims(reply):
+    assert claimed_action(reply, "claims-none") is None
+
+
+def test_a_claim_counts_as_done_once_a_tool_logged_that_action_this_session():
+    data.record("claims-done", "ticket", {"customer_id": None, "reason": "x"})
+    assert claimed_action("I have escalated this to a person.", "claims-done") is None
+    assert claimed_action("I've applied a $20.00 credit.", "claims-done") == "apply_action"
+
+
+def test_review_withholds_a_reply_that_claims_an_action_no_tool_took():
+    assert "action" in reply_problem("Ticket created successfully!", None, "claims-review", "help")

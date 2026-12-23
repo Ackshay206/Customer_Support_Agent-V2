@@ -3,8 +3,12 @@
 None of them raise. The three that establish facts (who the customer is, their plan, their contract)
 return a Command, which adds the result and writes those facts to the state in one step; the others
 return (content for the model, artifact for the UI). Plan rules are checked by the guard, not here.
+Arguments the schema can't accept (a keyword-list query, an unknown plan) are refused before a tool runs, and
+ToolNode hands the reason back to the model.
 """
 from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BeforeValidator
 
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -12,10 +16,10 @@ from langchain_core.tools import InjectedToolCallId, tool
 from langgraph.types import Command
 
 from app import data, rag
-from app.config import SYSTEM_NAMES
+from app.config import QUESTION_MIN_WORDS, STATEMENT_MIN_WORDS, SYSTEM_NAMES
 from app.prompts import (
-    CONTRACT_HOLD_NOTE, GAP_NOTE, PARTIAL_NOTE, PASSAGES_HEADER, PLAN_SCHEDULED_NOTE, SEARCH_DOWN_NOTE,
-    SERVICE_DOWN_NOTE,
+    CONTRACT_HOLD_NOTE, GAP_NOTE, KEYWORD_QUERY_NOTE, PARTIAL_NOTE, PASSAGES_HEADER, PLAN_SCHEDULED_NOTE,
+    SEARCH_DOWN_NOTE, SERVICE_DOWN_NOTE,
 )
 
 
@@ -120,18 +124,33 @@ def policy_reply(found: dict) -> tuple[str, dict]:
     return content, artifact
 
 
+def full_question(query: str) -> str:
+    """The query, when it reads as a question in a full sentence; raises ValueError for a list of keywords."""
+    words = len(query.split())
+    if words >= STATEMENT_MIN_WORDS or (words >= QUESTION_MIN_WORDS and query.rstrip().endswith("?")):
+        return query
+    raise ValueError(KEYWORD_QUERY_NOTE)
+
+
+def plan_name(value: object) -> str:
+    """The plan in lower case without spaces, so "Pro" and " pro" both match the schema."""
+    return str(value).strip().lower()
+
+
 @tool(response_format="content_and_artifact")
-def search_policy(query: str, config: RunnableConfig, tier: str = "all") -> tuple[str, dict]:
-    """Search Lumen's policies to answer a question; pass the customer's plan as tier once you know it.
+def search_policy(
+    query: Annotated[str, AfterValidator(full_question)],
+    config: RunnableConfig,
+    tier: Annotated[Literal["free", "pro", "enterprise", "all"], BeforeValidator(plan_name)] = "all",
+) -> tuple[str, dict]:
+    """Search Lumen's policies to answer a question; pass the customer's plan as tier once you know it, but never
+    ask for the plan before searching.
 
     Write the query as the customer's question in one full sentence, never a list of keywords: the passages
     found are checked against it, and keywords lose what was asked (e.g. "Can I be billed in euros instead of
     dollars?", not "billing currency euros")."""
     if failing(config, "search_policy"):
         return service_down("search_policy")
-    tier = tier.strip().lower()
-    if tier not in data.PLANS:
-        tier = "all"
     return policy_reply(rag.search(query, tier, config))
 
 

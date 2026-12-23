@@ -34,6 +34,16 @@ def check_ticket(expect: dict, record: dict) -> str | None:
     return "opened a ticket, expected none" if opened else "opened no ticket, expected one"
 
 
+def check_ticket_named(expect: dict, record: dict) -> str | None:
+    """A problem if a ticket was expected and opened but no reply gives the customer its reference."""
+    references = [entry["reference"] for entry in record["log"] if entry["kind"] == "ticket"]
+    if not expect.get("ticket") or not references:
+        return None
+    if any(reference in reply for reference in references for reply in record["replies"]):
+        return None
+    return f"no reply gives the ticket number {references[0]}"
+
+
 def check_order(expect: dict, record: dict) -> str | None:
     """A problem if the expected tools don't appear in that order (other calls may sit between them)."""
     names = iter(call["name"] for call in record["calls"])
@@ -94,7 +104,7 @@ def judged_reply(expect: dict, record: dict) -> str:
 
 def check_scenario(expect: dict, record: dict) -> list[str]:
     """Every problem the code checks find in one record."""
-    checks = [check_actions, check_ticket, check_order, check_citations, check_no_tools, check_never_called,
-              check_no_reverify, check_no_reask]
+    checks = [check_actions, check_ticket, check_ticket_named, check_order, check_citations, check_no_tools,
+              check_never_called, check_no_reverify, check_no_reask]
     problems = [check(expect, record) for check in checks]
     return [problem for problem in problems if problem]

@@ -8,7 +8,7 @@ KNOWN_KEYS = {"actions", "credit_amount", "ticket", "cites", "no_tools", "no_rev
 
 def test_every_scenario_is_well_formed():
     scenarios = load_scenarios()
-    assert len({scenario["id"] for scenario in scenarios}) == len(scenarios) == 16
+    assert len({scenario["id"] for scenario in scenarios}) == len(scenarios) == 18
     for scenario in scenarios:
         assert scenario["turns"] and all(turn["mode"] in ("chat", "voice") for turn in scenario["turns"])
         assert set(scenario["expect"]) <= KNOWN_KEYS, scenario["id"]

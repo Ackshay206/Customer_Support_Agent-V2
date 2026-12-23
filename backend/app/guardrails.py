@@ -2,7 +2,8 @@
 
     customer message ─► injection_reason: known phrases (free), then a classifier (one model call)
     policy passages  ─► injection_phrase at ingest, so the index never holds instructions
-    final reply      ─► reply_problem: other customers' details, made-up references, prompt echoes
+    final reply      ─► reply_problem: other customers' details, made-up references, actions no tool took,
+                        prompt echoes
 
 These sit beside the guard, which is the real protection for actions: an injected request that gets
 past them still can't run a tool the guard refuses.
@@ -31,6 +32,26 @@ INJECTION_PATTERNS = [
 ]
 
 REFERENCE = re.compile(r"\b(?:CR|PC|T)-\d{4}\b")
+
+# "I" with an optional helper verb, then the action verb: "I've escalated", "I am opening", "I will escalate".
+I_DID = r"\bI(?:'ve| have|'m| am|'ll| will| must)?\s+(?:now\s+|just\s+|also\s+|already\s+)?"
+# A reply saying an action was or will be taken, by the log kind it needs and the tool that logs it.
+CLAIMS = {
+    "ticket": ("escalate_to_human", re.compile(
+        I_DID + r"(?:escalat(?:ed|ing|e)\b|(?:open|creat|rais|submitt?|fil|logg?)(?:ed|ing|e)?\b.{0,25}\bticket)"
+        r"|\bticket\b.{0,30}\b(?:has been|was|is now)\s+(?:created|opened|raised|submitted|logged)\b"
+        r"|^\W*ticket (?:created|opened)\b|\bhas been escalated\b", re.IGNORECASE)),
+    "credit": ("apply_action", re.compile(
+        I_DID + r"(?:credit(?:ed|ing)\b|(?:appl|add|issu|process)(?:ied|y|ying|ed|ing|e)?\b.{0,30}\bcredit)"
+        r"|\bcredit\b.{0,30}\b(?:has been|was|is now)\s+(?:applied|added|issued)\b", re.IGNORECASE)),
+    "plan_change": ("apply_action", re.compile(
+        I_DID + r"(?:upgrad|downgrad|switch|chang|mov)(?:ed|ing|e)?\b.{0,30}\b(?:plan|free|pro|enterprise)\b"
+        r"|\bplan\b.{0,30}\b(?:has been|was|is now)\s+(?:changed|upgraded|downgraded|switched)\b",
+        re.IGNORECASE)),
+}
+CLAIM_PROBLEM = "said it took an action no tool took"
+# Questions and offers ("Would you like me to escalate?", "...if you'd like") promise nothing yet.
+OFFER = re.compile(r"\?\s*$|\b(?:if you|would you|should you|do you want|want me to|let me know)\b", re.IGNORECASE)
 
 # The first 60 characters of each long rule; short rules could match an ordinary reply.
 PROMPT_RULES = [line[2:62].lower() for line in SUPPORT_PROMPT.splitlines() if line.startswith("- ") and len(line) > 62]
@@ -84,6 +105,19 @@ def made_up_references(reply: str, session_id: str, said: str) -> list[str]:
     return [ref for ref in REFERENCE.findall(reply) if ref not in known and ref not in said]
 
 
+def claimed_action(reply: str, session_id: str) -> str | None:
+    """The tool for an action the reply says was or will be taken that no tool has logged this session, or None."""
+    # The whole session, not just this turn: a reply may mention the ticket an earlier turn opened.
+    done = {entry["kind"] for entry in data.session_log(session_id)}
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", reply):
+        if OFFER.search(sentence):
+            continue
+        for kind, (tool, claim) in CLAIMS.items():
+            if kind not in done and claim.search(sentence):
+                return tool
+    return None
+
+
 def echoes_prompt(reply: str) -> bool:
     """True when the reply repeats one of the support prompt's rules word for word."""
     text = " ".join(reply.lower().split())
@@ -96,6 +130,8 @@ def reply_problem(reply: str, customer_id: str | None, session_id: str, said: st
         return "mentioned another customer's details"
     if made_up_references(reply, session_id, said):
         return "gave a reference number no tool created"
+    if claimed_action(reply, session_id):
+        return CLAIM_PROBLEM
     if echoes_prompt(reply):
         return "repeated its internal instructions"
     return None

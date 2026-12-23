@@ -1,8 +1,9 @@
 """The support agent: a LangGraph loop where the model decides and code checks what it may do.
 
  START ─► screen ─┬─ injection ─► END (fixed reply)
-                  └─► assistant ─┬─ no tool calls ─► review ─► END
-                        ▲        ├─ other tools ───────────► tools ───────┐
+                  └─► assistant ─┬─ no tool calls ─► review ─┬─ passes, or withheld ─► END
+                        ▲        │                           └─ says it acted, but didn't ─► the call, made now
+                        │        ├─ other tools ───────────► tools ───────┐                   (to guard or tools)
                         │        └─ identity or account tool ─► guard ─┬─ ok ─► tools
                         │                                              └─ refused ─┐
                         └──────────────────────────────────────────────────────────┘
@@ -15,7 +16,7 @@ import re
 from typing import Annotated
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
@@ -26,7 +27,7 @@ from langgraph.prebuilt import ToolNode
 
 from app import data
 from app.config import ACCOUNT_TOOLS, DEMO_TODAY, GUARDED_TOOLS, RECURSION_LIMIT
-from app.guardrails import injection_reason, reply_problem
+from app.guardrails import CLAIMS, claimed_action, injection_reason, reply_problem
 from app.models import call_model, load_models
 from app.prompts import (
     BAD_AMOUNT_NOTE, BLOCKED_MESSAGE, CANCELLED_NOTE, CREDIT_LIMIT_NOTE, FALLBACK_MESSAGE, MADE_UP_IDENTITY_NOTE,
@@ -172,14 +173,14 @@ def guard(state: SupportState, config: RunnableConfig) -> dict:
     return {"messages": replies}
 
 
-def review(state: SupportState, config: RunnableConfig) -> dict:
-    """An empty update when the final reply passes the checks, otherwise the reply replaced by WITHHELD_MESSAGE."""
-    reply = state["messages"][-1]
-    problem = reply_problem(text_of(reply), state.get("customer_id"), session_of(config), customer_words(state))
-    if problem is None:
-        return {}
-    # The same id replaces the reply in the history, so it is never sent to the model again.
-    return {"messages": [AIMessage(id=reply.id, content=WITHHELD_MESSAGE, response_metadata={"withheld": problem})]}
+def corrected_this_turn(messages: list) -> bool:
+    """True when the review has already made a call in place of a reply since the customer's last message."""
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return False
+        if isinstance(message, AIMessage) and message.response_metadata.get("corrected"):
+            return True
+    return False
 
 
 def after_screen(state: SupportState) -> str:
@@ -195,6 +196,11 @@ def after_assistant(state: SupportState) -> str:
     if any(call["name"] in GUARDED_TOOLS for call in calls):
         return "guard"
     return "tools"
+
+
+def after_review(state: SupportState) -> str:
+    """END when the reply stood or was withheld; the guard or the tools when the review made the call itself."""
+    return after_assistant(state) if state["messages"][-1].tool_calls else END
 
 
 def after_guard(state: SupportState) -> str:
@@ -217,6 +223,9 @@ def build_agent(
     """The support graph. `models` is [(name, chat model), ...], primary first; `screen_models` runs the
     injection classifier (None checks known phrases only)."""
     bound = [(name, model.bind_tools(TOOLS)) for name, model in models]
+    # The same models made to call one tool, for a reply that says it took an action no tool took.
+    forced = {tool: [(name, model.bind_tools(TOOLS, tool_choice=tool)) for name, model in models]
+              for tool in {tool for tool, _ in CLAIMS.values()}}
 
     def screen(state: SupportState, config: RunnableConfig) -> dict:
         """An empty update for an ordinary message; for an injection, the message withheld and a fixed reply."""
@@ -233,6 +242,26 @@ def build_agent(
         reply = call_model(bound, messages, "assistant", config)
         return {"messages": [reply or fallback_reply(state, config)]}
 
+    def review(state: SupportState, config: RunnableConfig) -> dict:
+        """An empty update when the final reply passes the checks; once a turn, for a reply that says it took an
+        action no tool took, the call it described in its place; otherwise the reply replaced by WITHHELD_MESSAGE."""
+        reply = state["messages"][-1]
+        text, session_id = text_of(reply), session_of(config)
+        tool = claimed_action(text, session_id)
+        if tool and not corrected_this_turn(state["messages"]):
+            messages = [SystemMessage(content=system_prompt(state, config))] + state["messages"][:-1]
+            call = call_model(forced[tool], messages, "review", config)
+            if call is not None and call.tool_calls:
+                # The reply leaves the history, so the customer and the model see only what was really done.
+                done = call.model_copy(update={"response_metadata": call.response_metadata | {"corrected": tool}})
+                return {"messages": [RemoveMessage(id=reply.id), done]}
+        problem = reply_problem(text, state.get("customer_id"), session_id, customer_words(state))
+        if problem is None:
+            return {}
+        # The same id replaces the reply in the history, so it is never sent to the model again.
+        withheld = AIMessage(id=reply.id, content=WITHHELD_MESSAGE, response_metadata={"withheld": problem})
+        return {"messages": [withheld]}
+
     builder = StateGraph(SupportState)
     builder.add_node("screen", screen)
     builder.add_node("assistant", assistant)
@@ -244,7 +273,7 @@ def build_agent(
     builder.add_conditional_edges("assistant", after_assistant, ["guard", "tools", "review"])
     builder.add_conditional_edges("guard", after_guard, ["tools", "assistant"])
     builder.add_edge("tools", "assistant")
-    builder.add_edge("review", END)
+    builder.add_conditional_edges("review", after_review, ["guard", "tools", END])
     return builder.compile(checkpointer=checkpointer)
 
 

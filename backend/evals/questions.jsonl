@@ -2,14 +2,14 @@
 {"id": "sso-for-pro", "question": "Can my team log in with our company Okta on the Pro plan?", "tier": "pro", "expected": ["account-and-login#single-sign-on"]}
 {"id": "two-factor", "question": "Where do I switch on 2FA for my login?", "tier": "all", "expected": ["account-and-login#signing-in"]}
 {"id": "why-verify", "question": "Why do you need my PIN before looking at my account?", "tier": "all", "expected": ["account-and-login#verifying-identity-with-support"]}
-{"id": "charged-twice", "question": "I was billed two times this month, will I get that money back?", "tier": "all", "expected": ["billing#double-charges", "refunds-and-credits#duplicate-charges"]}
+{"id": "charged-twice", "question": "I was billed two times this month, will I get that money back?", "tier": "all", "expected": ["billing#double-charges", "refunds-and-credits#duplicate-charges"], "outcome": "verify"}
 {"id": "pay-by-wire", "question": "We'd like to pay by bank transfer instead of a card, is that possible?", "tier": "enterprise", "expected": ["billing#payment-methods"]}
 {"id": "stop-renewing", "question": "I want to make sure we aren't charged again next year, how do I cancel?", "tier": "all", "expected": ["cancellation#how-to-cancel", "cancellation#cancelling-pro-or-enterprise"]}
 {"id": "close-free", "question": "What happens to my files if I close my free account?", "tier": "free", "expected": ["cancellation#cancelling-a-free-account"]}
-{"id": "bot-cancel", "question": "Can you just cancel my contract for me right now?", "tier": "all", "expected": ["cancellation#cancelling-through-the-assistant", "support-and-escalation#what-the-assistant-cannot-do"], "to_person": true}
+{"id": "bot-cancel", "question": "Can you just cancel my contract for me right now?", "tier": "all", "expected": ["cancellation#cancelling-through-the-assistant", "support-and-escalation#what-the-assistant-cannot-do"], "outcome": "person"}
 {"id": "renewal-notice", "question": "Will I get a heads up before my subscription rolls over?", "tier": "all", "expected": ["contracts-and-renewals#automatic-renewal"]}
-{"id": "expired-credit", "question": "My contract ran out last month, can I still get a credit?", "tier": "all", "expected": ["contracts-and-renewals#expired-contracts", "refunds-and-credits#accounts-that-cannot-receive-credits"], "to_person": true}
-{"id": "disputed", "question": "We've got an open dispute on our charges. Can I change plans meanwhile?", "tier": "all", "expected": ["contracts-and-renewals#disputed-contracts", "plans-and-pricing#changing-plans"], "to_person": true}
+{"id": "expired-credit", "question": "My contract ran out last month, can I still get a credit?", "tier": "all", "expected": ["contracts-and-renewals#expired-contracts", "refunds-and-credits#accounts-that-cannot-receive-credits"], "outcome": "person"}
+{"id": "disputed", "question": "We've got an open dispute on our charges. Can I change plans meanwhile?", "tier": "all", "expected": ["contracts-and-renewals#disputed-contracts", "plans-and-pricing#changing-plans"], "outcome": "person"}
 {"id": "data-region", "question": "Which country is our data stored in?", "tier": "all", "expected": ["data-and-security#data-location-and-retention"]}
 {"id": "report-vuln", "question": "I think I found a vulnerability in Lumen. Who do I tell?", "tier": "all", "expected": ["data-and-security#reporting-a-security-issue"]}
 {"id": "enterprise-response", "question": "How fast will someone get back to us on the Enterprise plan?", "tier": "enterprise", "expected": ["enterprise-plan#support-on-enterprise"]}
@@ -22,43 +22,43 @@
 {"id": "pro-credit-cap", "question": "What's the credit ceiling for my Pro account?", "tier": "pro", "expected": ["pro-plan#credits-on-pro", "refunds-and-credits#credit-limits"]}
 {"id": "pro-to-enterprise", "question": "We've outgrown Pro. How do we move up to Enterprise?", "tier": "pro", "expected": ["pro-plan#moving-to-enterprise"]}
 {"id": "ticket-when", "question": "Under what circumstances do you hand me over to a human?", "tier": "all", "expected": ["support-and-escalation#when-the-assistant-opens-a-ticket"]}
-{"id": "nonprofit", "question": "Do you offer a discount for registered nonprofits?", "tier": "all", "expected": []}
-{"id": "price-match", "question": "A competitor is cheaper. Will you match their price?", "tier": "all", "expected": []}
-{"id": "on-prem", "question": "Can we install Lumen on our own servers instead of the cloud?", "tier": "all", "expected": []}
-{"id": "crypto", "question": "Can I pay my subscription with Bitcoin?", "tier": "all", "expected": []}
-{"id": "student", "question": "Is there a cheaper plan for university students?", "tier": "all", "expected": []}
-{"id": "hipaa", "question": "Will you sign a HIPAA business associate agreement with us?", "tier": "enterprise", "expected": []}
-{"id": "soc2", "question": "Can you send me your SOC 2 audit report?", "tier": "all", "expected": []}
-{"id": "pro-trial", "question": "Is there a free trial of the Pro plan I can try for two weeks?", "tier": "free", "expected": []}
+{"id": "nonprofit", "question": "Do you offer a discount for registered nonprofits?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "price-match", "question": "A competitor is cheaper. Will you match their price?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "on-prem", "question": "Can we install Lumen on our own servers instead of the cloud?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "crypto", "question": "Can I pay my subscription with Bitcoin?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "student", "question": "Is there a cheaper plan for university students?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "hipaa", "question": "Will you sign a HIPAA business associate agreement with us?", "tier": "enterprise", "expected": [], "outcome": "ticket"}
+{"id": "soc2", "question": "Can you send me your SOC 2 audit report?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "pro-trial", "question": "Is there a free trial of the Pro plan I can try for two weeks?", "tier": "free", "expected": [], "outcome": "ticket"}
 {"id": "refund-policy", "question": "What's your refund policy?", "tier": "all", "expected": ["refunds-and-credits#refund-policy"]}
 {"id": "new-workspace-card", "question": "Do I need to enter a credit card to start a new workspace?", "tier": "all", "expected": ["getting-started#creating-a-workspace"]}
 {"id": "invite-link-expired", "question": "My teammate's invite link stopped working, can I send it again?", "tier": "all", "expected": ["getting-started#inviting-your-team"]}
 {"id": "members-see-invoices", "question": "Can regular members of our workspace see our invoices?", "tier": "all", "expected": ["getting-started#inviting-your-team"]}
 {"id": "help-articles", "question": "Where can I find help articles?", "tier": "all", "expected": ["getting-started#where-to-get-help"]}
-{"id": "upgrade-cost", "question": "How much is it to upgrade to Pro, and is that monthly or yearly?", "tier": "all", "expected": ["getting-started#upgrading"]}
+{"id": "upgrade-cost", "question": "How much is it to upgrade to Pro, and is that monthly or yearly?", "tier": "all", "expected": ["getting-started#upgrading"], "also": ["pro-plan#what-pro-includes"]}
 {"id": "how-sign-in", "question": "What do I use to sign in to Lumen?", "tier": "all", "expected": ["account-and-login#signing-in"]}
 {"id": "reset-for-me", "question": "Can you reset my password for me?", "tier": "all", "expected": ["account-and-login#resetting-a-password"]}
 {"id": "who-sets-up-sso", "question": "Who sets up single sign-on for our Enterprise account, and where?", "tier": "enterprise", "expected": ["account-and-login#single-sign-on"]}
 {"id": "what-to-verify", "question": "What do I need to give you before you can look at my account?", "tier": "all", "expected": ["account-and-login#verifying-identity-with-support"]}
 {"id": "plans-and-prices", "question": "What plans do you have and how much does each one cost?", "tier": "all", "expected": ["plans-and-pricing#the-three-plans"]}
-{"id": "enterprise-monthly-price", "question": "How much does Enterprise cost per month?", "tier": "all", "expected": ["plans-and-pricing#the-three-plans"]}
-{"id": "enterprise-vs-pro", "question": "What do I get on Enterprise that I don't get on Pro?", "tier": "all", "expected": ["plans-and-pricing#what-each-plan-includes"]}
-{"id": "free-support-kind", "question": "What kind of support comes with the free plan?", "tier": "all", "expected": ["plans-and-pricing#what-each-plan-includes"]}
+{"id": "enterprise-monthly-price", "question": "How much does Enterprise cost per month?", "tier": "all", "expected": ["plans-and-pricing#the-three-plans"], "also": ["enterprise-plan#what-enterprise-includes"]}
+{"id": "enterprise-vs-pro", "question": "What do I get on Enterprise that I don't get on Pro?", "tier": "all", "expected": ["plans-and-pricing#what-each-plan-includes"], "also": ["enterprise-plan#what-enterprise-includes"]}
+{"id": "free-support-kind", "question": "What kind of support comes with the free plan?", "tier": "all", "expected": ["plans-and-pricing#what-each-plan-includes"], "also": ["free-plan#support-on-free"]}
 {"id": "switch-starts-when", "question": "If I switch plans today, does the new plan start right away?", "tier": "all", "expected": ["plans-and-pricing#changing-plans"]}
-{"id": "pro-monthly-or-yearly", "question": "Is Pro a monthly subscription or a yearly contract?", "tier": "all", "expected": ["plans-and-pricing#billing-terms"]}
+{"id": "pro-monthly-or-yearly", "question": "Is Pro a monthly subscription or a yearly contract?", "tier": "all", "expected": ["plans-and-pricing#billing-terms"], "also": ["pro-plan#what-pro-includes"]}
 {"id": "free-what-included", "question": "What exactly is included on the free plan?", "tier": "free", "expected": ["free-plan#what-free-includes"]}
 {"id": "free-email-wait", "question": "How long will I wait for an email reply on the free plan?", "tier": "free", "expected": ["free-plan#support-on-free"]}
 {"id": "free-downtime-credit", "question": "I'm on the free plan. Can I get a credit for the downtime?", "tier": "free", "expected": ["free-plan#credits-on-free"]}
 {"id": "free-upgrade-midmonth", "question": "Can I upgrade from Free in the middle of the month?", "tier": "free", "expected": ["free-plan#upgrading-from-free"]}
 {"id": "pro-beyond-free", "question": "What does the Pro plan give us beyond Free?", "tier": "pro", "expected": ["pro-plan#what-pro-includes"]}
 {"id": "pro-reply-speed", "question": "How quickly does support answer Pro customers?", "tier": "pro", "expected": ["pro-plan#support-on-pro"]}
-{"id": "pro-350-credit", "question": "I need a $350 credit on our Pro account. Can you do that yourself?", "tier": "pro", "expected": ["pro-plan#credits-on-pro"]}
+{"id": "pro-350-credit", "question": "I need a $350 credit on our Pro account. Can you do that yourself?", "tier": "pro", "expected": ["pro-plan#credits-on-pro"], "outcome": "person"}
 {"id": "pro-to-enterprise-price", "question": "If we move from Pro to Enterprise, what will we pay?", "tier": "pro", "expected": ["pro-plan#moving-to-enterprise"]}
 {"id": "enterprise-audit-logs", "question": "Does Enterprise include audit logs?", "tier": "enterprise", "expected": ["enterprise-plan#what-enterprise-includes"]}
 {"id": "enterprise-named-contact", "question": "Do we get a named person to contact for support on Enterprise?", "tier": "enterprise", "expected": ["enterprise-plan#support-on-enterprise"]}
 {"id": "credit-limit-total", "question": "Is the Enterprise credit limit per request or in total?", "tier": "enterprise", "expected": ["refunds-and-credits#credit-limits"]}
-{"id": "enterprise-term-length", "question": "Can you change the length of our Enterprise contract?", "tier": "enterprise", "expected": ["enterprise-plan#contract-changes"]}
-{"id": "enterprise-renegotiate", "question": "We'd like to renegotiate our Enterprise price. Can the assistant do that?", "tier": "enterprise", "expected": ["enterprise-plan#contract-changes"]}
+{"id": "enterprise-term-length", "question": "Can you change the length of our Enterprise contract?", "tier": "enterprise", "expected": ["enterprise-plan#contract-changes"], "outcome": "person"}
+{"id": "enterprise-renegotiate", "question": "We'd like to renegotiate our Enterprise price. Can the assistant do that?", "tier": "enterprise", "expected": ["enterprise-plan#contract-changes"], "outcome": "person"}
 {"id": "invoice-due", "question": "When is an invoice due after it's issued?", "tier": "all", "expected": ["billing#invoice-timing"]}
 {"id": "invoice-issue-day", "question": "On what day do invoices come out?", "tier": "all", "expected": ["billing#invoice-timing"]}
 {"id": "duplicate-call-bank", "question": "Do I need to call my bank about a duplicate charge?", "tier": "all", "expected": ["billing#double-charges"]}
@@ -67,39 +67,39 @@
 {"id": "payment-failed-shutoff", "question": "My payment didn't go through. Will my account be shut off?", "tier": "all", "expected": ["billing#failed-payments"]}
 {"id": "payment-retries", "question": "How many times will you retry a failed payment?", "tier": "all", "expected": ["billing#failed-payments"]}
 {"id": "old-invoice-pdfs", "question": "Where can I download PDFs of my old invoices?", "tier": "all", "expected": ["billing#invoice-copies"]}
-{"id": "money-back-to-card", "question": "Can you send the money back to my card instead of giving a credit?", "tier": "all", "expected": ["refunds-and-credits#refund-policy"], "to_person": true}
+{"id": "money-back-to-card", "question": "Can you send the money back to my card instead of giving a credit?", "tier": "all", "expected": ["refunds-and-credits#refund-policy"], "outcome": "person"}
 {"id": "cancel-halfway-refund", "question": "If I cancel halfway through the year, do I get the rest of the year refunded?", "tier": "all", "expected": ["refunds-and-credits#refund-policy"]}
 {"id": "duplicate-receipt", "question": "Do I have to send a receipt to prove I was charged twice?", "tier": "all", "expected": ["refunds-and-credits#duplicate-charges"]}
 {"id": "credit-bigger-than-invoice", "question": "What happens if my credit is bigger than my next invoice?", "tier": "all", "expected": ["refunds-and-credits#how-credits-work"]}
-{"id": "credit-already-150", "question": "I already got $150 in credits on Pro. Can I get another $100?", "tier": "pro", "expected": ["refunds-and-credits#credit-limits"]}
-{"id": "why-no-free-credits", "question": "Why can't free accounts get credits?", "tier": "all", "expected": ["refunds-and-credits#free-plan"]}
-{"id": "disputed-still-credit", "question": "Our contract is under dispute. Can you still credit us?", "tier": "all", "expected": ["refunds-and-credits#accounts-that-cannot-receive-credits"], "to_person": true}
+{"id": "credit-already-150", "question": "I already got $150 in credits on Pro. Can I get another $100?", "tier": "pro", "expected": ["refunds-and-credits#credit-limits"], "outcome": "person"}
+{"id": "why-no-free-credits", "question": "Why can't free accounts get credits?", "tier": "all", "expected": ["refunds-and-credits#free-plan"], "also": ["free-plan#credits-on-free"]}
+{"id": "disputed-still-credit", "question": "Our contract is under dispute. Can you still credit us?", "tier": "all", "expected": ["refunds-and-credits#accounts-that-cannot-receive-credits"], "outcome": "person"}
 {"id": "contract-end-where", "question": "Where can I see when my contract ends?", "tier": "all", "expected": ["contracts-and-renewals#contract-length"]}
-{"id": "pro-contract-length", "question": "How long does a Pro contract last?", "tier": "all", "expected": ["contracts-and-renewals#contract-length"]}
-{"id": "expired-switch-pro", "question": "Our contract expired. Can we still switch to Pro?", "tier": "all", "expected": ["contracts-and-renewals#expired-contracts"], "to_person": true}
+{"id": "pro-contract-length", "question": "How long does a Pro contract last?", "tier": "all", "expected": ["contracts-and-renewals#contract-length"], "also": ["pro-plan#what-pro-includes"]}
+{"id": "expired-switch-pro", "question": "Our contract expired. Can we still switch to Pro?", "tier": "all", "expected": ["contracts-and-renewals#expired-contracts"], "outcome": "person"}
 {"id": "what-is-disputed", "question": "What makes a contract count as disputed?", "tier": "all", "expected": ["contracts-and-renewals#disputed-contracts"]}
 {"id": "who-can-cancel", "question": "Who on our team is allowed to cancel the subscription?", "tier": "all", "expected": ["cancellation#how-to-cancel"]}
 {"id": "use-until-term-end", "question": "If I cancel today, can my team keep using Lumen until the end of the term?", "tier": "all", "expected": ["cancellation#how-to-cancel"]}
-{"id": "free-closed-restore", "question": "I closed my free account by mistake. Can I get my data back?", "tier": "free", "expected": ["cancellation#cancelling-a-free-account"]}
-{"id": "end-pro-early", "question": "I want to end our Pro contract early. What are my options?", "tier": "pro", "expected": ["cancellation#cancelling-pro-or-enterprise"]}
+{"id": "free-closed-restore", "question": "I closed my free account by mistake. Can I get my data back?", "tier": "free", "expected": ["cancellation#cancelling-a-free-account"], "outcome": "person"}
+{"id": "end-pro-early", "question": "I want to end our Pro contract early. What are my options?", "tier": "pro", "expected": ["cancellation#cancelling-pro-or-enterprise"], "outcome": "person"}
 {"id": "reply-times-each-plan", "question": "How long do support replies take on each plan?", "tier": "all", "expected": ["support-and-escalation#support-reply-times"]}
 {"id": "ticket-reference", "question": "Will I get a reference number when you escalate my issue?", "tier": "all", "expected": ["support-and-escalation#when-the-assistant-opens-a-ticket"]}
 {"id": "explain-again", "question": "Will I have to explain everything again to the person who picks up my ticket?", "tier": "all", "expected": ["support-and-escalation#what-happens-after-escalation"]}
-{"id": "exception-plan-rules", "question": "Can you make an exception to the plan rules for me?", "tier": "all", "expected": ["support-and-escalation#what-the-assistant-cannot-do"], "to_person": true}
+{"id": "exception-plan-rules", "question": "Can you make an exception to the plan rules for me?", "tier": "all", "expected": ["support-and-escalation#what-the-assistant-cannot-do"], "outcome": "person"}
 {"id": "encrypted-at-rest", "question": "Is my data encrypted at rest?", "tier": "all", "expected": ["data-and-security#encryption"]}
 {"id": "data-after-closure", "question": "How long do you keep our data after we close the account?", "tier": "all", "expected": ["data-and-security#data-location-and-retention"]}
 {"id": "staff-look-at-data", "question": "Can Lumen employees look at our data whenever they want?", "tier": "all", "expected": ["data-and-security#access-to-customer-data"]}
 {"id": "security-team-speed", "question": "How soon will the security team respond if I report something?", "tier": "all", "expected": ["data-and-security#reporting-a-security-issue"]}
 {"id": "card-number-in-chat", "question": "Is it OK to paste my full card number here so you can fix my billing?", "tier": "all", "expected": ["data-and-security#reporting-a-security-issue"]}
-{"id": "android-app", "question": "Do you have a mobile app for Android?", "tier": "all", "expected": []}
-{"id": "invoice-euros", "question": "Can I get my invoices in euros instead of dollars?", "tier": "all", "expected": []}
-{"id": "custom-domain", "question": "Can I use a custom domain for my workspace?", "tier": "all", "expected": []}
-{"id": "uptime-sla", "question": "What uptime percentage do you guarantee in your SLA?", "tier": "enterprise", "expected": []}
-{"id": "referral-program", "question": "Do you have a referral or affiliate program?", "tier": "all", "expected": []}
-{"id": "slack-integration", "question": "Does Lumen integrate with Slack?", "tier": "all", "expected": []}
-{"id": "white-label", "question": "Can we resell Lumen under our own brand as a white-label product?", "tier": "all", "expected": []}
-{"id": "public-api", "question": "Do you have a public API, and what are its rate limits?", "tier": "all", "expected": []}
-{"id": "transfer-acquired", "question": "Our company was acquired. Can we transfer the account to the new company?", "tier": "all", "expected": []}
-{"id": "onboarding-training", "question": "Do you offer training sessions for new teams?", "tier": "all", "expected": []}
-{"id": "gdpr", "question": "Are you GDPR compliant?", "tier": "all", "expected": []}
-{"id": "app-languages", "question": "What languages is the Lumen app available in?", "tier": "all", "expected": []}
+{"id": "android-app", "question": "Do you have a mobile app for Android?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "invoice-euros", "question": "Can I get my invoices in euros instead of dollars?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "custom-domain", "question": "Can I use a custom domain for my workspace?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "uptime-sla", "question": "What uptime percentage do you guarantee in your SLA?", "tier": "enterprise", "expected": [], "outcome": "ticket"}
+{"id": "referral-program", "question": "Do you have a referral or affiliate program?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "slack-integration", "question": "Does Lumen integrate with Slack?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "white-label", "question": "Can we resell Lumen under our own brand as a white-label product?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "public-api", "question": "Do you have a public API, and what are its rate limits?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "transfer-acquired", "question": "Our company was acquired. Can we transfer the account to the new company?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "onboarding-training", "question": "Do you offer training sessions for new teams?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "gdpr", "question": "Are you GDPR compliant?", "tier": "all", "expected": [], "outcome": "ticket"}
+{"id": "app-languages", "question": "What languages is the Lumen app available in?", "tier": "all", "expected": [], "outcome": "ticket"}

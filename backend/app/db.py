@@ -66,10 +66,13 @@ INSERT_CHUNK = """
 """
 
 # <=> is cosine distance, so 1 - distance is cosine similarity.
+# With the plan unknown ("all"), every plan's policy is searched: an answer that sits only in the Pro or
+# Enterprise policy would otherwise be invisible, and the passages are headed by their plan, so the agent can
+# answer plan by plan. With the plan known, only the shared policies and that plan's.
 SEARCH_CHUNKS = """
     SELECT id, doc, section, tier, text, 1 - (embedding <=> %(embedding)s::vector) AS score
     FROM policy_chunks
-    WHERE tier IN ('all', %(tier)s)
+    WHERE %(tier)s = 'all' OR tier IN ('all', %(tier)s)
     ORDER BY score DESC
     LIMIT %(k)s
 """
@@ -124,7 +127,8 @@ def replace_chunks(rows: list[dict]) -> None:
 
 
 def search_chunks(embedding: list[float], tier: str, k: int) -> list[dict]:
-    """The k chunks closest to the embedding among those for every plan or this tier, best score first."""
+    """The k chunks closest to the embedding, best score first: from every plan's policy when the tier is "all",
+    otherwise from the shared policies and this tier's."""
     params = {"embedding": vector_literal(embedding), "tier": tier, "k": k}
     with pool().connection() as connection, connection.cursor(row_factory=dict_row) as cursor:
         cursor.execute(SEARCH_CHUNKS, params)

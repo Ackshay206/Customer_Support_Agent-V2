@@ -8,6 +8,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from app import data, models, rag
 from app.agent import build_agent
 from app.events import cited_ids, history, turn_events
+from app.config import CORRECTED_DETAIL
 from app.prompts import BLOCKED_MESSAGE, FALLBACK_MESSAGE, WITHHELD_MESSAGE
 from tests.fakes import BrokenModel, FakeModel, ai
 
@@ -72,7 +73,8 @@ def test_citing_a_passage_found_in_an_earlier_turn_counts_as_verified(monkeypatc
     hit = {"id": "billing#double-charges", "doc": "Billing", "section": "Double charges", "score": 0.8, "text": "..."}
     monkeypatch.setattr(rag, "search", lambda query, tier, config=None: {
         "hits": [hit], "verdict": "answers", "reason": "covers it", "best": 0.8, "searches": 1})
-    agent = agent_with(ai(calls=[("search_policy", {"query": "double charge"})]), ai("Yes [billing#double-charges]."),
+    search = ("search_policy", {"query": "What happens with a double charge?"})
+    agent = agent_with(ai(calls=[search]), ai("Yes [billing#double-charges]."),
                        ai("Done, credited [billing#double-charges]."))
     list(turn_events(agent, "s-events-5", "charged twice?"))
     check = [event for event in turn_events(agent, "s-events-5", "thanks") if event["type"] == "check"]
@@ -93,3 +95,18 @@ def test_a_blocked_message_streams_a_refused_check_and_the_fixed_reply():
 def test_a_withheld_reply_is_replaced_in_the_ui():
     events = list(turn_events(agent_with(ai("Your ticket is T-9999.")), "s-events-10", "any update?"))
     assert {"type": "replace", "text": WITHHELD_MESSAGE} in events
+
+
+def test_a_corrected_claim_takes_back_only_that_reply_and_shows_the_call_it_made(monkeypatch):
+    monkeypatch.setattr(rag, "search", lambda query, tier, config=None: {
+        "hits": [], "verdict": "none", "reason": "not covered", "best": None, "searches": 1})
+    agent = agent_with(ai("Let me look that up.", calls=[("search_policy", {"query": "Will my account be shut off?"})]),
+                       ai("I am escalating this to a person."),
+                       ai(calls=[("escalate_to_human", {"reason": "not covered"})]),
+                       ai("Ticket T-2051 is open."))
+    events = list(turn_events(agent, "s-events-fix", "Will my account be shut off?"))
+    assert {"type": "replace", "text": "Let me look that up."} in events
+    assert any(e["type"] == "step" and e.get("detail") == CORRECTED_DETAIL for e in events)
+    assert any(e["type"] == "trace" and e.get("name") == "escalate_to_human" for e in events)
+    tokens = "".join(e["text"] for e in events if e["type"] == "token")
+    assert tokens.endswith("Ticket T-2051 is open.")

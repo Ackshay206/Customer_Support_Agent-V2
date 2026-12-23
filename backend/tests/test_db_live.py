@@ -40,3 +40,12 @@ def test_live_every_table_has_row_level_security():
             (list(names),),
         ).fetchall()
     assert dict(rows) == {name: True for name in names}
+
+
+def test_live_an_unknown_plan_searches_every_plan_and_a_known_plan_only_its_own():
+    with db.pool().connection() as connection:
+        chunk_id, stored = connection.execute(
+            "SELECT id, embedding::text FROM policy_chunks WHERE tier = 'pro' LIMIT 1").fetchone()
+    embedding = [float(value) for value in stored.strip("[]").split(",")]
+    assert db.search_chunks(embedding, "all", 4)[0]["id"] == chunk_id
+    assert {hit["tier"] for hit in db.search_chunks(embedding, "free", 4)} <= {"all", "free"}
