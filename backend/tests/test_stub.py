@@ -6,7 +6,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app import config, data, db, models, rag
-from app.agent import ask, build_agent
+from app.agent import ask, build_agent, turn_config
 from app.guardrails import Screen
 from app.stub import StubChatModel, StubEmbeddings, next_message
 from app.tools import TOOLS
@@ -58,6 +58,10 @@ def test_an_email_and_pin_get_a_credit_through_the_real_guard(monkeypatch):
     reply = ask(agent, "s-stub-0001", CREDIT_MESSAGE)
     assert reply == "Done: a $20 credit is on your account, reference CR-1042."
     assert [entry["kind"] for entry in data.session_log("s-stub-0001")] == ["credit"]
+    # The search really ran: the real tool refuses a keyword query, which would skip it and shorten the turn.
+    messages = agent.get_state(turn_config("s-stub-0001")).values["messages"]
+    searches = [m for m in messages if isinstance(m, ToolMessage) and m.name == "search_policy"]
+    assert searches and searches[0].artifact["sources"]
 
 
 def test_every_text_gets_the_same_unit_vector():

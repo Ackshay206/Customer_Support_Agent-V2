@@ -579,6 +579,33 @@ Where a policy turn's time goes, from the Jaeger traces (medians):
   which `DAILY_BUDGET_USD` caps. The stand-in grader never asks for a rewrite; real searches are rewritten about 9%
   of the time, at about 1.2 s and two model calls each.
 
+**After the async stream (phase 4).** The SSE stream in `backend/app/server.py` is now an `async def` generator:
+the turn still runs on its own thread and hands each event over with `loop.call_soon_threadsafe`, and the stream
+awaits them on the event loop, so a conversation waiting for its next event holds no worker thread. The agent,
+tools, models and database stay synchronous. A test shrinks the thread pool to one thread and runs two
+conversations where the first can only finish after the second starts; the old stream timed out, the new one
+finishes both. The same load test, from an empty database:
+
+| Users | Turns/s, before → after | Policy reply p50 / p95 | Credit reply p50 / p95 | Time to headers p95 |
+|---|---|---|---|---|
+| 100 | 11.3 → 11.3 | 2.7 / 3.1 → 2.7 / 2.8 s | 5.2 / 5.5 → 5.1 / 5.3 s | 200 → 59 ms |
+| 200 | 20.4 → 22.0 | 3.6 / 4.0 → 2.7 / 2.9 s | 6.1 / 6.5 → 5.2 / 5.4 s | 610 → 120 ms |
+| 300 | 23.1 → 28.7 | 7.4 / 9.8 → 3.9 / 5.4 s | 9.6 / 12 → 6.8 / 8.6 s | 2.3 → 0.7 s |
+| 400 | 20.8 → 21.4 | 15 / 18 → 10 / 15 s | 17 / 20 → 18 / 20 s | 6.2 → 3.7 s |
+| 600 | 18.1 → 15.8 | 26 / 31 → 25 / 29 s | 29 / 41 → 46 / 52 s | 13 → 6.2 s |
+
+- **The thread wait is gone.** Up to 200 customers, replies take as long as on an idle server, and the ceiling
+  moves from about 200 to about 300 customers (28.7 turns a second, up from 23.1).
+- **Past the CPU limit it degrades harder.** At 600 customers throughput falls to 15.8 turns a second and 1.1% of
+  turns are refused as busy. The thread pool used to cap how many turns ran at once, and the rest queued; now
+  every turn starts on its own thread, and they all slow down together. An explicit cap on turns in progress
+  would bring that back on purpose.
+- **The daily-budget check slows as the day goes on.** `/chat` sums today's spend from every saved trace, which
+  takes 238 ms at 20,000 traces, so each run here starts from an empty database. A cached total, or the cost in
+  its own column, would fix it.
+- **The stand-in's credit search** was a keyword query, which `search_policy` has refused since phase 3b, so
+  credit turns skipped the search; it's a full question again, and its test checks the search runs.
+
 ## Run it locally
 
 You need Python 3.12, Node 20+, a Supabase project with the `vector` extension enabled, and keys for Gemini,
