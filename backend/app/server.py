@@ -6,13 +6,15 @@
 
 Chat and voice post to /chat with the same session id, so they share one thread and one memory.
 One turn runs per session at a time; the lock lives in this process, so the server runs one worker.
+Each turn runs on its own thread, and its events reach the SSE stream through an asyncio queue, so a stream
+waiting for the next event holds none of the server's worker threads (the load test's first limit).
 """
+import asyncio
 import contextvars
 import json
 import logging
-import queue
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable
 from typing import Annotated, Literal
 
 import httpx
@@ -164,8 +166,8 @@ def create_app(
             log.exception("could not read today's spend")
             return False
 
-    def relay_events(request: ChatRequest, turn: int, stop: threading.Event, out: queue.Queue) -> None:
-        """Put the turn's events on out, in one span, saving the turn's trace when it's done."""
+    def relay_events(request: ChatRequest, turn: int, stop: threading.Event, put: Callable[[dict], None]) -> None:
+        """Hand the turn's events to put, in one span, saving the turn's trace when it's done."""
         saved = []
         debug = request.debug.model_dump(exclude_none=True)
         attributes = {"lumen.session_id": request.session_id, "lumen.mode": request.mode, "lumen.turn": turn}
@@ -176,30 +178,39 @@ def create_app(
                 if event["type"] == "done":
                     record = {"turn": turn, "mode": request.mode, "events": saved, "totals": event["turn"]}
                     event = event | {"session": session_totals(request.session_id, turn, record)}
-                out.put(event)
+                put(event)
 
-    def run_turn(request: ChatRequest, turn: int, out: queue.Queue) -> None:
-        """Put one turn's events on out, then None, holding the session's turn lock for as long as it runs."""
+    def run_turn(request: ChatRequest, turn: int, put: Callable[[dict | None], None]) -> None:
+        """Hand one turn's events to put, then None, holding the session's turn lock for as long as it runs."""
         stop = start_turn(request.session_id)
         if stop is None:
-            out.put({"type": "error", "kind": "busy", "message": BUSY_MESSAGE, "recoverable": True})
-            out.put(None)
+            put({"type": "error", "kind": "busy", "message": BUSY_MESSAGE, "recoverable": True})
+            put(None)
             return
         try:
-            relay_events(request, turn, stop, out)
+            relay_events(request, turn, stop, put)
         finally:
             end_turn(request.session_id, stop)
-            out.put(None)
+            put(None)
 
-    def stream_turn(request: ChatRequest, turn: int) -> Iterator[str]:
-        """The turn's events as SSE lines."""
-        out: queue.Queue = queue.Queue()
+    async def stream_turn(request: ChatRequest, turn: int) -> AsyncIterator[str]:
+        """The turn's events as SSE lines, awaited on the event loop, so a waiting stream holds no worker thread."""
+        loop = asyncio.get_running_loop()
+        events: asyncio.Queue = asyncio.Queue()
+
+        def put(event: dict | None) -> None:
+            """Hand one event from the turn's thread to this stream."""
+            try:
+                loop.call_soon_threadsafe(events.put_nowait, event)
+            except RuntimeError:  # the boundary: the server's loop has closed, so nobody is listening
+                pass
+
         # The turn runs in its own thread: when the browser hangs up, this generator is abandoned mid-yield
         # and never resumed, which would leave the session locked if the turn ran inside it. The thread runs
         # in a copy of this context, so the turn's spans join the request's trace.
         thread_context = contextvars.copy_context()
-        threading.Thread(target=thread_context.run, args=(run_turn, request, turn, out), daemon=True).start()
-        while (event := out.get()) is not None:
+        threading.Thread(target=thread_context.run, args=(run_turn, request, turn, put), daemon=True).start()
+        while (event := await events.get()) is not None:
             yield sse(event)
 
     @app.post("/chat", dependencies=[Depends(rate_limited("chat"))])

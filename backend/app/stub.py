@@ -40,7 +40,7 @@ NEXT_CALL = {
     "get_subscription": "get_contract_status",
     "get_contract_status": "search_policy",
 }
-CREDIT_QUERY = "credit for a duplicate charge"
+CREDIT_QUERY = "Can a duplicate charge be credited to my account?"
 CREDIT_AMOUNT = 20
 VECTOR = [1 / math.sqrt(config.EMBED_DIMS)] * config.EMBED_DIMS
 

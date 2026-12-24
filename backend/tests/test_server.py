@@ -3,6 +3,8 @@ import asyncio
 import json
 import threading
 
+import anyio
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
@@ -121,3 +123,32 @@ def test_health_names_the_stand_in_model_under_stub_models(monkeypatch):
     monkeypatch.setattr(server, "STUB_MODELS", True)
     client, _ = client_for(ai("unused"))
     assert client.get("/health").json()["models"] == ["stub"]
+
+
+# Set by the second turn's model call; the first turn's model call waits for it.
+RELEASE = threading.Event()
+
+
+class WaitingModel(FakeModel):
+    """Replies at once, except to a message asking it to wait: that call blocks until another turn's call runs."""
+
+    def _generate(self, messages, *args, **kwargs):
+        if "wait" in messages[-1].content:
+            RELEASE.wait(timeout=5)
+        else:
+            RELEASE.set()
+        return super()._generate(messages, *args, **kwargs)
+
+
+@pytest.mark.anyio
+async def test_a_stream_waiting_for_its_turn_holds_no_worker_thread():
+    RELEASE.clear()
+    # One worker thread: if a waiting stream held it, the second customer's request could never start.
+    anyio.to_thread.current_default_thread_limiter().total_tokens = 1
+    agent = build_agent([("fake", WaitingModel(responses=[ai("Done.")]))], InMemorySaver())
+    app = create_app(agent, save_trace=lambda *args: None, load_traces=lambda session_id: [])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        first = client.post("/chat", json={"session_id": "s-thread-0001", "text": "please wait for the next customer"})
+        second = client.post("/chat", json={"session_id": "s-thread-0002", "text": "go ahead"})
+        replies = await asyncio.wait_for(asyncio.gather(first, second), timeout=3)
+    assert [events_of(reply)[-1]["type"] for reply in replies] == ["done", "done"]
