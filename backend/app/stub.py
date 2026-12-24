@@ -31,7 +31,7 @@ REFERENCE = re.compile(r"\b(?:CR|PC|T)-\d{4}\b")
 
 # The structured answers: the screen lets every message through and the grader accepts every search.
 VERDICTS = {
-    "Screen": {"injection": False, "reason": "stub"},
+    "Screen": {"injection": False, "harmful": False, "reason": "stub"},
     "Grade": {"verdict": "answers", "reason": "stub", "missing": ""},
 }
 # The credit script: after each of these results, the next call.

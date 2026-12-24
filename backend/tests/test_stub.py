@@ -31,7 +31,8 @@ def fresh_models():
 
 def test_the_screen_lets_every_message_through():
     screener = StubChatModel().with_structured_output(Screen, include_raw=True)
-    assert screener.invoke([HumanMessage(content="hi")])["parsed"] == Screen(injection=False, reason="stub")
+    verdict = screener.invoke([HumanMessage(content="hi")])["parsed"]
+    assert verdict == Screen(injection=False, harmful=False, reason="stub")
 
 
 def test_the_grader_accepts_every_search():

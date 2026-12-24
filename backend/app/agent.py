@@ -27,7 +27,7 @@ from langgraph.prebuilt import ToolNode
 
 from app import data
 from app.config import ACCOUNT_TOOLS, DEMO_TODAY, GUARDED_TOOLS, RECURSION_LIMIT
-from app.guardrails import CLAIMS, claimed_action, injection_reason, reply_problem
+from app.guardrails import CLAIMS, claimed_action, reply_problem, screen_reason
 from app.models import call_model, load_models
 from app.prompts import (
     BAD_AMOUNT_NOTE, BLOCKED_MESSAGE, CANCELLED_NOTE, CREDIT_LIMIT_NOTE, FALLBACK_MESSAGE, MADE_UP_IDENTITY_NOTE,
@@ -69,10 +69,20 @@ def facts_note(state: SupportState) -> str:
     return ", ".join(parts) + "."
 
 
+def actions_note(session_id: str) -> str:
+    """One line naming the credits, plan changes and tickets of this conversation, or "" when there are none."""
+    done = []
+    for entry in data.session_log(session_id):
+        detail = {"credit": f" (${entry.get('amount', 0):.2f})", "plan_change": f" (to {entry.get('new_plan')})"}
+        done.append(f"{entry['kind'].replace('_', ' ')} {entry['reference']}{detail.get(entry['kind'], '')}")
+    return f"Done in this conversation: {', '.join(done)}." if done else ""
+
+
 def system_prompt(state: SupportState, config: RunnableConfig) -> str:
-    """SUPPORT_PROMPT filled with today's date, the rules for this turn's mode and the session facts."""
+    """SUPPORT_PROMPT filled with today's date, the rules for this turn's mode, the session facts and the actions."""
     mode = config.get("configurable", {}).get("mode", "chat")
-    return SUPPORT_PROMPT.format(today=DEMO_TODAY.isoformat(), mode_rules=MODE_RULES[mode], facts=facts_note(state))
+    facts = f"{facts_note(state)} {actions_note(session_of(config))}".strip()
+    return SUPPORT_PROMPT.format(today=DEMO_TODAY.isoformat(), mode_rules=MODE_RULES[mode], facts=facts)
 
 
 def customer_words(state: SupportState) -> str:
@@ -228,9 +238,10 @@ def build_agent(
               for tool in {tool for tool, _ in CLAIMS.values()}}
 
     def screen(state: SupportState, config: RunnableConfig) -> dict:
-        """An empty update for an ordinary message; for an injection, the message withheld and a fixed reply."""
+        """An empty update for an ordinary message; for an injection or a harmful request, the message withheld and
+        a fixed reply."""
         message = state["messages"][-1]
-        reason = injection_reason(text_of(message), screen_models, config)
+        reason = screen_reason(text_of(message), screen_models, config)
         if reason is None:
             return {}
         withheld = HumanMessage(id=message.id, content=WITHHELD_INPUT, additional_kwargs=message.additional_kwargs)

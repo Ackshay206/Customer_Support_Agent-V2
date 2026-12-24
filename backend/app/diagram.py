@@ -9,7 +9,7 @@ NAMES = {"__start__": "START", "__end__": "END"}
 FLOW = ["__start__", "screen", "assistant", "guard", "tools", "review"]
 # What each router choice means; the edges themselves always come from the graph.
 LABELS = {
-    ("screen", "__end__"): "injection",
+    ("screen", "__end__"): "injection or harmful",
     ("screen", "assistant"): "ordinary message",
     ("assistant", "review"): "no tool calls",
     ("assistant", "guard"): "identity or account tool",

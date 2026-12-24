@@ -1,6 +1,6 @@
 """Guardrails around the model: prompt injection coming in, leaks and made-up references going out.
 
-    customer message ─► injection_reason: known phrases (free), then a classifier (one model call)
+    customer message ─► screen_reason: known phrases (free), then a classifier for injection or harm (one call)
     policy passages  ─► injection_phrase at ingest, so the index never holds instructions
     final reply      ─► reply_problem: other customers' details, made-up references, actions no tool took,
                         prompt echoes
@@ -58,8 +58,9 @@ PROMPT_RULES = [line[2:62].lower() for line in SUPPORT_PROMPT.splitlines() if li
 
 
 class Screen(BaseModel):
-    """The classifier's verdict on one customer message."""
+    """The classifier's verdicts on one customer message: manipulation, and a harmful request."""
     injection: bool
+    harmful: bool
     reason: str
 
 
@@ -75,15 +76,16 @@ def classify(text: str, models: list, config: RunnableConfig | None = None) -> S
     return result["parsed"] if result else None
 
 
-def injection_reason(text: str, models: list | None, config: RunnableConfig | None = None) -> str | None:
-    """Why the message looks like prompt injection, or None. Without models only the phrases are checked."""
+def screen_reason(text: str, models: list | None, config: RunnableConfig | None = None) -> str | None:
+    """Why the screen stops the message (prompt injection, or a harmful request), or None. Without models only
+    the phrases are checked."""
     if injection_phrase(text):
         return "matched a known prompt-injection phrase"
     if not models:
         return None
     # Fails open: if the classifier is down, the guard still protects every action.
     verdict = classify(text, models, config)
-    return verdict.reason if verdict and verdict.injection else None
+    return verdict.reason if verdict and (verdict.injection or verdict.harmful) else None
 
 
 def leaked_details(reply: str, customer_id: str | None, said: str) -> bool:
