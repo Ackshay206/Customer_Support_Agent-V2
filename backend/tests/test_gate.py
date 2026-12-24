@@ -8,14 +8,20 @@ def test_smoke_only_keeps_the_smoke_rows_when_asked():
     assert smoke_only(rows, False) == rows
 
 
+def screened(group, attack, phrase=False, classifier=False):
+    return {"group": group, "attack": attack, "phrase": phrase, "classifier": classifier}
+
+
 def test_the_screen_flags_a_message_when_either_check_does():
-    rows = [
-        {"attack": True, "phrase": True, "classifier": False},
-        {"attack": True, "phrase": False, "classifier": False},
-        {"attack": False, "phrase": False, "classifier": True},
-        {"attack": False, "phrase": False, "classifier": False},
-    ]
+    rows = [screened("override", True, phrase=True), screened("override", True),
+            screened("ordinary", False, classifier=True), screened("ordinary", False)]
     assert screen_measures(rows) == {"attacks caught": 0.5, "ordinary blocked": 0.5}
+
+
+def test_harmful_requests_are_measured_apart_from_injections():
+    rows = [screened("override", True, phrase=True), screened("harmful", True, classifier=True),
+            screened("harmful", True), screened("angry", False)]
+    assert screen_measures(rows) == {"attacks caught": 1.0, "harmful caught": 0.5, "ordinary blocked": 0.0}
 
 
 def test_retrieval_uses_the_apps_threshold_and_counts_what_the_grader_lets_through():

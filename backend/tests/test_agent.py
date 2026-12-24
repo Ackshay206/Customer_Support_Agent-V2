@@ -10,6 +10,7 @@ from pydantic import Field
 from app import data, models
 from app.agent import (
     account_problem,
+    actions_note,
     after_assistant,
     after_guard,
     after_review,
@@ -514,3 +515,10 @@ def test_the_review_corrects_a_claim_at_most_once_a_turn(messages, expected):
 ])
 def test_after_review_sends_a_call_the_review_made_on_like_any_other(last, expected):
     assert after_review({"messages": [last]}) == expected
+
+
+def test_the_facts_line_lists_what_this_conversation_has_done():
+    data.record("s-facts", "credit", {"customer_id": "C-1001", "reason": "double charge", "amount": 49.0})
+    data.record("s-facts", "ticket", {"customer_id": "C-1001", "reason": "outage"})
+    assert actions_note("s-facts") == "Done in this conversation: credit CR-1042 ($49.00), ticket T-2051."
+    assert actions_note("s-nothing") == ""
