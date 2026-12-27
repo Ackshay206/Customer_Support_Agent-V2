@@ -372,7 +372,7 @@ policy.
 
 **Scenarios** (`backend/evals/results/gate.md`): 18 conversations run through the real agent 3 times each,
 checked by code (actions taken or refused, tickets and whether a reply gives the ticket number, tool order,
-valid citations, no re-asking for identity in voice), with **gpt-4o-mini** judging only wording ("declined
+valid citations, no re-asking for identity in voice), with **gpt-6-luna** judging only wording ("declined
 politely", "named the failed step"). The judge is from a different provider than the agent, so no model grades its
 own replies, and it reads one reply and the criterion, never the tool calls. A scenario passes with 2 of 3 runs.
 
@@ -382,7 +382,9 @@ run, no prompt or model was reliable: gpt-4o-mini and gpt-4.1-mini, with the old
 on 34 to 37 of 39, with Cohen's kappa from 0.22 to 0.64, and the same judge changed its verdicts between repeats.
 It was least reliable on facts, so the criteria now ask only about wording, and the facts they used to include (a
 ticket opened, the customer told its number, no credit applied) are code checks, with a test that keeps tickets
-out of the criteria.
+out of the criteria. gpt-4o-mini shuts down on January 14, 2027, so the judge is now OpenAI's named successor,
+gpt-6-luna, after the same check: on the same 39 replies with the current prompt, twice each, it agreed on 36 and
+37 (kappa 0.53 and 0.64), against 36 and 35 (0.53 and 0.45) for gpt-4o-mini the same day.
 
 | Scenario | Passed |
 |---|---|
@@ -427,7 +429,7 @@ ticket), **escalation precision** (the share of tickets the outcome called for) 
 escalated**, plus how many questions passed in every run. The answers are scored with the **Ragas** library
 (0.4.4). **Faithfulness** splits the reply into claims and checks each against the passages the agent was given
 (supported ÷ all). **Answer relevancy** has a model write questions the reply answers and compares them with the
-real question (mean cosine similarity), scoring 0 when the reply is evasive. The judge is **gpt-4o-mini**, like
+real question (mean cosine similarity), scoring 0 when the reply is evasive. The judge is **gpt-6-luna**, like
 the scenario judge (the embeddings stay Gemini's), and Ragas's usage analytics are switched off. Only answers are
 scored: the right reply to the other outcomes is a next step, and faithfulness counts each such sentence as a
 claim the passages don't support. Each run's rows (the reply, its passages, the tools called, each search's
@@ -450,8 +452,10 @@ so a server doesn't carry its ~45 extra packages.
 
 The first two rows came from a hand-written version of the same two metrics, used while Ragas wouldn't install
 alongside the app's packages. gpt-4o-mini is a stricter judge than Gemini on the same replies, so the bars were
-re-based when it took over. On 29 questions relevancy swung between identical runs (each evasive reply cost about
-0.04), so the eval now scores all 58, which steadied it at 0.79. Prompt rules to make the agent "answer only what
+re-based when it took over. gpt-6-luna took over with the bars unchanged: re-scoring five stored replies, its
+scores matched gpt-4o-mini's within 0.03 except one faithfulness score, which rose from 0.33 to 1.00. On 29
+questions relevancy swung between identical runs (each evasive reply cost about 0.04), so the eval now scores all
+58, which steadied it at 0.79. Prompt rules to make the agent "answer only what
 was asked" were tried and reverted: relevancy didn't move, but the agent escalated answerable questions instead
 ("Is Pro monthly or yearly?" got only a ticket), escalations rose from 7 to 10 of 58, and it opened a ticket
 instead of refusing to share another customer's plan. The first run found a third problem: **the grader called answers "partial" over

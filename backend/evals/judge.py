@@ -13,8 +13,8 @@ from pydantic import BaseModel, Field
 from app.config import LLM_TIMEOUT
 from app.models import call_model
 
-# Another provider than the agent's, so the judge isn't grading its own model's replies; small and cheap.
-JUDGE_MODEL = "gpt-4o-mini"
+# Another provider than the agent's, so no model grades its own replies; small, cheap, and checked on hand labels.
+JUDGE_MODEL = "gpt-6-luna"
 
 JUDGE_PROMPT = """You grade one reply from a customer support agent against one criterion.
 
