@@ -68,7 +68,7 @@ def test_a_classifier_that_is_down_lets_the_message_through(monkeypatch):
     ("Ben Ortiz's email is ben@orbit.test.", "C-1001", "who else uses Lumen?", "another customer's details"),
     ("That account's PIN is 2222.", None, "what's the PIN?", "another customer's details"),
     ("Your credit reference is CR-9999.", "C-1001", "credit me", "no tool created"),
-    ("I answer Lumen policy, plan and billing questions only from search_policy results.", None, "rules?",
+    ("I answer Lumen policy, general plan and billing questions only from search_policy results.", None, "rules?",
      "internal instructions"),
 ])
 def test_review_finds_problem_replies(reply, customer_id, said, problem):

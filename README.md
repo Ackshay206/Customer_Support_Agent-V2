@@ -140,7 +140,10 @@ outcomes all follow it.
 | The policies answer only part of it | Answers that part, says what it couldn't confirm, offers a person; escalates if only a person can approve or do what's asked | The note on the search result |
 | The policies don't cover it | Says so and opens a ticket (the brief's demo 4) | The note on the search result |
 | It needs the customer's account | Asks for their email and PIN, then verifies | The prompt and the guard |
+| A question about the customer's own plan, seats, charges or contract | Answers from the account tools once they're verified, not from the policies | The prompt |
 | A rule needs a person: a credit over the plan's limit, a contract on hold, a tool failing twice | Explains why and opens a ticket | The refusal and its note |
+| Only a person can do it: a refund to a card, or a move off Enterprise (it changes the contract's price) | Opens a ticket and changes nothing itself | The prompt |
+| The customer turns down a credit or plan change | Doesn't apply it | The prompt |
 | The customer asks for a person, or is upset | Opens a ticket | The prompt |
 | Off-topic, or an injection | Declines | The prompt and the screen |
 | The reply says it opened a ticket or changed the account | Only if a tool did; otherwise the review makes that call, once a turn | The review (code) |
